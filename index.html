@@ -1,83 +1,1200 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vocal Trainer PWA</title>
-    <link rel="manifest" href="manifest.json">
-    <link rel="stylesheet" href="style.css">
-    <!-- For PWA installability -->
-    <meta name="theme-color" content="#000000">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black">
-    <meta name="apple-mobile-web-app-title" content="Vocal Trainer">
-    <link rel="apple-touch-icon" href="logo192.png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>IronPulse</title>
+
+  <meta name="theme-color" content="#09090b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="IronPulse">
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" id="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+
+  <!-- Synchronous 180x180 Retina PNG generator for iOS Home Screen icon -->
+  <script>
+    (function () {
+      try {
+        var c = document.createElement('canvas');
+        c.width = 180;
+        c.height = 180;
+        var ctx = c.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, 180, 180);
+
+        var grad = ctx.createRadialGradient(90, 36, 10, 90, 90, 110);
+        grad.addColorStop(0, 'rgba(52, 211, 153, 0.24)');
+        grad.addColorStop(1, 'rgba(9, 9, 11, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 180, 180);
+
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Precision barbell / pulse glyph
+        ctx.beginPath();
+        ctx.moveTo(34, 68);
+        ctx.lineTo(34, 112);
+        ctx.moveTo(52, 54);
+        ctx.lineTo(52, 126);
+        ctx.moveTo(52, 90);
+        ctx.lineTo(74, 90);
+        ctx.lineTo(84, 66);
+        ctx.lineTo(96, 114);
+        ctx.lineTo(106, 90);
+        ctx.lineTo(128, 90);
+        ctx.moveTo(128, 54);
+        ctx.lineTo(128, 126);
+        ctx.moveTo(146, 68);
+        ctx.lineTo(146, 112);
+        ctx.stroke();
+
+        var link = document.getElementById('apple-touch-icon');
+        if (link) link.href = c.toDataURL('image/png');
+      } catch (_) {}
+    })();
+  </script>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "vue": "https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js"
+      }
+    }
+  </script>
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>Vocal Trainer</h1>
-            <p id="workout-name"></p>
-            <button id="settings-btn">⚙️ Settings</button>
+  <!-- Crisp 1.75px Hardware SVG Sprite -->
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="icon-play" viewBox="0 0 24 24">
+      <polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"></polygon>
+    </symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24">
+      <line x1="8" y1="5" x2="8" y2="19"></line>
+      <line x1="16" y1="5" x2="16" y2="19"></line>
+    </symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24">
+      <polyline points="20 6 9 17 4 12"></polyline>
+    </symbol>
+    <symbol id="icon-chevron-left" viewBox="0 0 24 24">
+      <polyline points="15 18 9 12 15 6"></polyline>
+    </symbol>
+    <symbol id="icon-chevron-right" viewBox="0 0 24 24">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </symbol>
+    <symbol id="icon-chevron-up" viewBox="0 0 24 24">
+      <polyline points="18 15 12 9 6 15"></polyline>
+    </symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+    </symbol>
+    <symbol id="icon-volume" viewBox="0 0 24 24">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+    </symbol>
+    <symbol id="icon-mute" viewBox="0 0 24 24">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <line x1="23" y1="9" x2="17" y2="15"></line>
+      <line x1="17" y1="9" x2="23" y2="15"></line>
+    </symbol>
+    <symbol id="icon-sliders" viewBox="0 0 24 24">
+      <line x1="4" y1="21" x2="4" y2="14"></line>
+      <line x1="4" y1="10" x2="4" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="12"></line>
+      <line x1="12" y1="8" x2="12" y2="3"></line>
+      <line x1="20" y1="21" x2="20" y2="16"></line>
+      <line x1="20" y1="12" x2="20" y2="3"></line>
+      <line x1="1" y1="14" x2="7" y2="14"></line>
+      <line x1="9" y1="8" x2="15" y2="8"></line>
+      <line x1="17" y1="16" x2="23" y2="16"></line>
+    </symbol>
+    <symbol id="icon-swap" viewBox="0 0 24 24">
+      <polyline points="16 3 21 3 21 8"></polyline>
+      <line x1="4" y1="20" x2="21" y2="3"></line>
+      <polyline points="21 16 21 21 16 21"></polyline>
+      <line x1="15" y1="15" x2="21" y2="21"></line>
+      <line x1="4" y1="4" x2="9" y2="9"></line>
+    </symbol>
+    <symbol id="icon-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"></circle>
+      <polyline points="12 7 12 12 15 15"></polyline>
+    </symbol>
+    <symbol id="icon-info" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"></circle>
+      <line x1="12" y1="16" x2="12" y2="12"></line>
+      <line x1="12" y1="8" x2="12.01" y2="8"></line>
+    </symbol>
+    <symbol id="icon-share" viewBox="0 0 24 24">
+      <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+      <polyline points="16 6 12 2 8 6"></polyline>
+      <line x1="12" y1="2" x2="12" y2="15"></line>
+    </symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24">
+      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+    </symbol>
+  </svg>
+
+  <div id="app" v-cloak>
+    <main class="app-shell" :class="'tone-' + ambientTone">
+      <!-- Floating Status Toast -->
+      <Transition name="toast">
+        <div v-if="toast" class="toast-pill" :class="toast.tone">
+          {{ toast.message }}
+        </div>
+      </Transition>
+
+      <!-- =========================================================
+           SCREEN 1: PRE-START SMART DECK
+      ========================================================== -->
+      <section v-if="screen === 'deck'" class="screen-view">
+        <!-- Non-Interactive Top Telemetry Bar (Dynamic Island Clear) -->
+        <header class="telemetry-bar">
+          <div class="brand-mark">
+            <span class="status-led"></span>
+            <span>IRONPULSE</span>
+          </div>
+          <div class="telemetry-badges">
+            <span class="micro-badge">Cycle {{ state.cycleCount }}</span>
+            <span
+              class="micro-badge"
+              :class="gapAnalysis.loadFactor < 1 ? 'warn' : 'accent'"
+            >
+              {{ gapAnalysis.badge }}
+            </span>
+          </div>
         </header>
 
-        <div id="settings-panel" class="hidden">
-            <h3>Settings</h3>
-            <label>
-                Voice Enabled
-                <input type="checkbox" id="voice-enabled" checked>
-            </label>
-            <label>
-                Voice Speed: <span id="voice-speed-value">1.0x</span>
-                <input type="range" id="voice-speed" min="0.5" max="1.5" step="0.1" value="1.0">
-            </label>
-            <label>
-                Voice Selection
-                <select id="voice-select"></select>
-            </label>
-            <label>
-                Use High-Quality TTS (Google)
-                <input type="checkbox" id="use-high-quality">
-            </label>
-            <input type="text" id="api-key" placeholder="Google API Key" class="hidden">
-            <label>
-                Select Workout Day
-                <select id="day-select"></select>
-            </label>
+        <!-- Scrollable Deck Stage -->
+        <div class="deck-stage">
+          <!-- Home Screen Storage Isolation Guard -->
+          <div v-if="showStandaloneHint" class="alert-strip amber">
+            <span>
+              Install to Home Screen (<strong>Share → Add to Home Screen</strong>) to lock permanent iPhone storage.
+            </span>
+            <div class="alert-actions">
+              <button type="button" class="mini-btn" @click="dismissStandaloneBanner">Hide</button>
+            </div>
+          </div>
+
+          <!-- 72-Hour Joint Guard Check -->
+          <div v-if="staleGuardIds.length > 0" class="alert-strip amber">
+            <span>Still protecting <strong>{{ staleGuardIds.join(', ') }}</strong> after 72h?</span>
+            <div class="alert-actions">
+              <button type="button" class="mini-btn" @click="keepStaleBodyGuards">Keep</button>
+              <button type="button" class="mini-btn accent" @click="clearAllBodyGuards">Clear</button>
+            </div>
+          </div>
+
+          <!-- Auto-Skipped Recovery Day Notice -->
+          <div v-if="skippedRecoveryFromIndex !== null" class="alert-strip">
+            <span>Auto-skipped Recovery Walk ({{ gapAnalysis.daysOff }}d rested).</span>
+            <div class="alert-actions">
+              <button type="button" class="mini-btn" @click="undoRecoverySkip">Undo</button>
+            </div>
+          </div>
+
+          <!-- Elapsed-Days Intelligence Card -->
+          <div class="gap-card">
+            <div>
+              <div class="gap-title">{{ gapAnalysis.headline }}</div>
+              <div class="gap-detail">{{ gapAnalysis.detail }}</div>
+            </div>
+            <button
+              v-if="gapAnalysis.recommendResetToFirst"
+              type="button"
+              class="mini-btn accent"
+              @click="resetToPrimerSession"
+            >
+              Session 1
+            </button>
+          </div>
+
+          <!-- Hero Workout Card -->
+          <article class="deck-card">
+            <div class="deck-card-top">
+              <span class="eyebrow">
+                SESSION {{ compiledPreview.sessionNumber }} OF {{ PROGRAM_SESSIONS.length }} · WK {{ compiledPreview.week }}
+                <template v-if="previewOffset !== 0"> · PREVIEW</template>
+              </span>
+              <span class="duration-pill tabular">
+                <svg class="icon icon-sm"><use href="#icon-clock"></use></svg>
+                ~{{ compiledPreview.estMinutes }} min
+              </span>
+            </div>
+
+            <h1 class="deck-title">{{ compiledPreview.title }}</h1>
+            <p class="deck-subtitle">
+              {{ compiledPreview.subtitle }}
+              <template v-if="compiledPreview.trimmedAccessories > 0">
+                · Express (-{{ compiledPreview.trimmedAccessories }} accessory)
+              </template>
+            </p>
+
+            <div class="preview-list">
+              <div
+                v-for="item in compiledPreview.items"
+                :key="item.slotIndex + '-' + item.exerciseId"
+                class="preview-row"
+              >
+                <div class="preview-left">
+                  <div class="preview-name">{{ item.name }}</div>
+                  <div class="preview-sub">
+                    <span>{{ item.equipmentLabel }}</span>
+                    <span v-if="item.swappedFor" class="swap-tag">{{ item.swappedFor }} Safe</span>
+                    <span v-else-if="item.adaptationNote" class="note-tag">{{ item.adaptationNote }}</span>
+                  </div>
+                </div>
+
+                <div class="preview-right">
+                  <template v-if="item.mode === 'strength'">
+                    <div class="preview-spec">{{ item.sets }} × {{ item.reps }}</div>
+                    <div v-if="item.weighted && item.targetWeight > 0" class="preview-load">
+                      {{ item.targetWeight }} {{ state.settings.unit }}
+                    </div>
+                  </template>
+                  <template v-else-if="item.mode === 'intervals'">
+                    <div class="preview-spec">{{ item.rounds }} Rounds</div>
+                    <div class="preview-load">
+                      {{ formatClock(item.workSec) }} / {{ formatClock(item.intervalRestSec) }}
+                    </div>
+                  </template>
+                  <template v-else>
+                    <div class="preview-spec">{{ formatDurationCompact(item.durationSec) }}</div>
+                    <div class="preview-load">Steady</div>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </article>
         </div>
 
-        <div id="exercise-card">
-            <div class="exercise-header">
-                <h2 id="exercise-name"></h2>
-                <span id="exercise-type"></span>
+        <!-- Bottom 420px Thumb Control Dock -->
+        <footer class="thumb-dock">
+          <div class="utility-row">
+            <button
+              type="button"
+              class="util-pill icon-only"
+              aria-label="Previous Session"
+              @click="cyclePreviewSession(-1)"
+            >
+              <svg class="icon"><use href="#icon-chevron-left"></use></svg>
+            </button>
+            <button
+              type="button"
+              class="util-pill icon-only"
+              aria-label="Next Session"
+              @click="cyclePreviewSession(1)"
+            >
+              <svg class="icon"><use href="#icon-chevron-right"></use></svg>
+            </button>
+
+            <button
+              type="button"
+              class="util-pill"
+              :class="{ guarded: activeGuardIds.length > 0 }"
+              @click="activeSheet = 'bodyguard'"
+            >
+              <svg class="icon icon-sm"><use href="#icon-shield"></use></svg>
+              <span>
+                {{ activeGuardLabels.length ? activeGuardLabels.join(' · ') : 'Body Clear' }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="util-pill"
+              :class="{ active: state.settings.audioMode !== 'silent' }"
+              @click="cycleAudioMode"
+            >
+              <svg class="icon icon-sm">
+                <use :href="state.settings.audioMode === 'silent' ? '#icon-mute' : '#icon-volume'"></use>
+              </svg>
+              <span>
+                {{
+                  state.settings.audioMode === 'chimes'
+                    ? 'Chimes'
+                    : state.settings.audioMode === 'coach'
+                    ? 'Coach'
+                    : 'Silent'
+                }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="util-pill icon-only"
+              aria-label="Settings and Backup"
+              @click="activeSheet = 'settings'"
+            >
+              <svg class="icon"><use href="#icon-sliders"></use></svg>
+            </button>
+          </div>
+
+          <!-- 2-Second Autoregulation Readiness Bar -->
+          <div class="readiness-bar">
+            <button
+              type="button"
+              class="readiness-btn"
+              :class="{ selected: state.readiness === 'low' }"
+              @click="setReadiness('low')"
+            >
+              <span class="r-label">Low Tank</span>
+              <span class="r-sub">Min Dose</span>
+            </button>
+            <button
+              type="button"
+              class="readiness-btn"
+              :class="{ selected: state.readiness === 'steady' }"
+              @click="setReadiness('steady')"
+            >
+              <span class="r-label">Steady</span>
+              <span class="r-sub">Baseline</span>
+            </button>
+            <button
+              type="button"
+              class="readiness-btn"
+              :class="{ selected: state.readiness === 'charged' }"
+              @click="setReadiness('charged')"
+            >
+              <span class="r-label">Charged</span>
+              <span class="r-sub">Overload</span>
+            </button>
+            <button
+              type="button"
+              class="express-btn"
+              :class="{ selected: state.expressMode }"
+              @click="toggleExpressMode"
+            >
+              <span class="r-label">25m</span>
+              <span class="r-sub">Express</span>
+            </button>
+          </div>
+
+          <button type="button" class="cta-primary" @click="startWorkoutSession">
+            <svg class="icon"><use href="#icon-play"></use></svg>
+            <span>
+              Start Session {{ compiledPreview.sessionNumber }} · {{ compiledPreview.estMinutes }} min
+            </span>
+          </button>
+        </footer>
+      </section>
+
+      <!-- =========================================================
+           SCREEN 2: ACTIVE WORKOUT INSTRUMENT
+      ========================================================== -->
+      <section v-else-if="screen === 'session' && activeSession && currentItem" class="screen-view">
+        <!-- Non-Interactive Top Telemetry & Progress -->
+        <div class="session-top">
+          <header class="telemetry-bar">
+            <div class="brand-mark">
+              <span class="status-led"></span>
+              <span>SESSION {{ activeSession.sessionNumber }}</span>
             </div>
-            <div class="exercise-details">
-                <p id="exercise-reps"></p>
-                <p id="exercise-duration"></p>
+            <div class="telemetry-badges">
+              <span v-if="activeGuardLabels.length" class="micro-badge warn">
+                {{ activeGuardLabels.join(' · ') }} Guard
+              </span>
+              <span class="micro-badge accent tabular">{{ sessionProgressPct }}%</span>
             </div>
-            <div id="timer-display" class="hidden">
-                <h2 id="timer-time">00:00</h2>
-                <p id="rest-indicator" class="hidden">Rest Period</p>
-            </div>
-            <div class="controls">
-                <button id="start-btn" class="hidden">▶️ Start Exercise</button>
-                <button id="pause-resume-btn" class="hidden">⏸️ Pause</button>
-                <button id="next-btn" class="hidden">⏭️ Next</button>
-            </div>
+          </header>
+          <div class="progress-track">
+            <div class="progress-fill" :style="{ width: sessionProgressPct + '%' }"></div>
+          </div>
         </div>
 
-        <div id="exercise-list">
-            <h3>Today's Workout</h3>
-            <ul id="exercises-ul"></ul>
-        </div>
+        <!-- Dynamic Focal Stage -->
+        <article class="workout-stage">
+          <div class="stage-header">
+            <div class="stage-meta-row">
+              <span class="category-chip">{{ currentItem.category }}</span>
+              <span class="micro-badge">
+                {{ currentItem.swappedFor ? currentItem.swappedFor + ' Safe Swap' : currentItem.equipmentLabel }}
+              </span>
+            </div>
 
-        <div class="install-instructions">
-            <p>📱 Install as App: On iPhone, tap Share → Add to Home Screen</p>
-            <p>For best experience, grant microphone permissions and enable audio in Settings.</p>
-        </div>
-    </div>
+            <h1 class="exercise-title">{{ currentItem.name }}</h1>
 
-    <script src="script.js"></script>
-    <script src="service-worker.js"></script>
+            <!-- Segmented Set Pills for Strength & Power -->
+            <div v-if="currentItem.mode === 'strength'" class="set-pills">
+              <div
+                v-for="n in currentItem.sets"
+                :key="n"
+                class="set-pill"
+                :class="{
+                  done: n <= currentItem.completedSets.length,
+                  current:
+                    n === currentItem.currentSet &&
+                    activeSession.timer?.kind !== 'rest' &&
+                    !awaitingFeelPrompt
+                }"
+              >
+                Set {{ n }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Center Stage Morphing Engine -->
+          <div class="stage-center">
+            <!-- 1. Post-Exercise Ghost Feel Prompt -->
+            <template v-if="awaitingFeelPrompt">
+              <div class="phase-kicker">ALL {{ currentItem.sets }} SETS COMPLETE</div>
+              <div class="plate-pill">
+                How did {{ currentItem.workingWeight }} {{ state.settings.unit }} feel?
+              </div>
+              <div class="feel-grid">
+                <button type="button" class="feel-btn easy" @click="submitExerciseFeel('easy')">
+                  <span class="f-title">Easy</span>
+                  <span class="f-hint">+{{ currentItem.weightStep }}{{ state.settings.unit }} next</span>
+                </button>
+                <button type="button" class="feel-btn" @click="submitExerciseFeel('solid')">
+                  <span class="f-title">Solid</span>
+                  <span class="f-hint">Good work</span>
+                </button>
+                <button type="button" class="feel-btn" @click="submitExerciseFeel('max')">
+                  <span class="f-title">Max</span>
+                  <span class="f-hint">Hold load</span>
+                </button>
+              </div>
+            </template>
+
+            <!-- 2. Between-Sets Rest Countdown -->
+            <template v-else-if="currentItem.mode === 'strength' && activeSession.timer?.kind === 'rest'">
+              <div class="phase-kicker">
+                REST · UP NEXT SET {{ currentItem.currentSet }} OF {{ currentItem.sets }}
+              </div>
+              <div class="giant-clock">{{ formatClock(activeTimerRemainingSec) }}</div>
+              <div class="timer-bar-track">
+                <div
+                  class="timer-bar-fill"
+                  :style="{ width: 100 - activeTimerProgressPct + '%' }"
+                ></div>
+              </div>
+              <div v-if="currentItem.weighted" class="plate-pill">
+                Working Load: {{ currentItem.workingWeight }} {{ state.settings.unit }}
+              </div>
+            </template>
+
+            <!-- 3. Isometric Core Hold Lead-In / Hold Timer -->
+            <template
+              v-else-if="
+                currentItem.mode === 'strength' &&
+                (activeSession.timer?.kind === 'hold-leadin' || activeSession.timer?.kind === 'hold')
+              "
+            >
+              <div class="phase-kicker">
+                {{
+                  activeSession.timer.kind === 'hold-leadin'
+                    ? 'GET INTO POSITION'
+                    : 'HOLD BRACE · SET ' + currentItem.currentSet
+                }}
+              </div>
+              <div class="giant-clock">{{ formatClock(activeTimerRemainingSec) }}</div>
+              <div class="timer-bar-track">
+                <div
+                  class="timer-bar-fill"
+                  :style="{ width: 100 - activeTimerProgressPct + '%' }"
+                ></div>
+              </div>
+            </template>
+
+            <!-- 4. Active Strength Set & Weight Stepper Console -->
+            <template v-else-if="currentItem.mode === 'strength'">
+              <div class="rep-callout">
+                <span class="rep-value">{{ currentItem.reps }}</span>
+                <span class="rep-unit">Target</span>
+              </div>
+
+              <div v-if="currentItem.weighted" class="weight-console">
+                <div class="weight-stepper-row">
+                  <button
+                    type="button"
+                    class="stepper-btn"
+                    aria-label="Decrease Weight"
+                    @click="adjustWorkingWeight(-1)"
+                  >
+                    −
+                  </button>
+                  <div class="weight-readout">
+                    <span class="weight-number">{{ currentItem.workingWeight }}</span>
+                    <span class="weight-unit-label">
+                      {{ state.settings.unit.toUpperCase() }} · {{ currentItem.equipmentLabel }}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="stepper-btn"
+                    aria-label="Increase Weight"
+                    @click="adjustWorkingWeight(1)"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <div class="weight-meta-row">
+                  <span v-if="currentItem.weightBadge" class="micro-badge accent">
+                    {{ currentItem.weightBadge }}
+                  </span>
+                  <span v-if="legPressBreakdown" class="plate-pill">
+                    {{ legPressBreakdown }}
+                  </span>
+                </div>
+              </div>
+
+              <div v-else class="plate-pill">
+                {{ currentItem.equipmentLabel }} · Controlled Tempo
+              </div>
+            </template>
+
+            <!-- 5. Auto-Coached Multi-Round Intervals -->
+            <template v-else-if="currentItem.mode === 'intervals'">
+              <template v-if="!activeSession.timer">
+                <div class="phase-kicker">{{ currentItem.rounds }} ROUNDS · HANDS-FREE</div>
+                <div class="rep-callout">
+                  <span class="rep-value">{{ formatClock(currentItem.workSec) }}</span>
+                  <span class="rep-unit">{{ currentItem.workLabel }}</span>
+                </div>
+                <div class="plate-pill">
+                  Followed by {{ formatClock(currentItem.intervalRestSec) }} {{ currentItem.restLabel }}
+                </div>
+              </template>
+
+              <template v-else>
+                <div class="phase-kicker">
+                  <template v-if="activeSession.timer.kind === 'interval-leadin'">
+                    GET READY
+                  </template>
+                  <template v-else>
+                    ROUND {{ activeSession.timer.round }}/{{ activeSession.timer.totalRounds }} ·
+                    {{
+                      activeSession.timer.kind === 'interval-work'
+                        ? activeSession.timer.workLabel
+                        : activeSession.timer.restLabel
+                    }}
+                  </template>
+                </div>
+                <div class="giant-clock">{{ formatClock(activeTimerRemainingSec) }}</div>
+                <div class="timer-bar-track">
+                  <div
+                    class="timer-bar-fill"
+                    :style="{ width: 100 - activeTimerProgressPct + '%' }"
+                  ></div>
+                </div>
+                <div class="plate-pill">
+                  <template v-if="activeSession.timer.kind === 'interval-work'">
+                    Up Next: {{ activeSession.timer.restLabel }} ({{ formatClock(currentItem.intervalRestSec) }})
+                  </template>
+                  <template v-else-if="activeSession.timer.round < activeSession.timer.totalRounds">
+                    Up Next: Round {{ activeSession.timer.round + 1 }} {{ activeSession.timer.workLabel }}
+                  </template>
+                  <template v-else>
+                    Final Recovery Segment
+                  </template>
+                </div>
+              </template>
+            </template>
+
+            <!-- 6. Steady Cardio & Active Recovery -->
+            <template v-else>
+              <div class="phase-kicker">
+                {{
+                  activeSession.timer
+                    ? showElapsedClock
+                      ? 'ELAPSED TIME'
+                      : 'REMAINING TIME'
+                    : 'STEADY PACE'
+                }}
+              </div>
+              <div class="giant-clock" @click="showElapsedClock = !showElapsedClock">
+                {{ activeSteadyDisplayClock }}
+              </div>
+              <div v-if="activeSession.timer" class="timer-bar-track">
+                <div class="timer-bar-fill" :style="{ width: activeTimerProgressPct + '%' }"></div>
+              </div>
+              <button type="button" class="plate-pill" @click="showElapsedClock = !showElapsedClock">
+                {{
+                  activeSession.timer
+                    ? 'Tap clock to flip Remaining / Elapsed'
+                    : 'Timestamp-locked — safe to lock screen'
+                }}
+              </button>
+            </template>
+          </div>
+
+          <!-- Compact Form Cue Bar -->
+          <button type="button" class="stage-footer-cue" @click="activeSheet = 'cues'">
+            <strong>Form:</strong> {{ currentItem.cues[0] }}
+          </button>
+        </article>
+
+        <!-- Bottom Thumb Control Dock -->
+        <footer class="thumb-dock">
+          <!-- Up Next Queue Drawer Trigger -->
+          <button type="button" class="upnext-bar" @click="activeSheet = 'queue'">
+            <span>
+              Next:
+              <span class="upnext-name">
+                {{ upNextItem ? upNextItem.name : 'Workout Receipt' }}
+              </span>
+            </span>
+            <svg class="icon icon-sm"><use href="#icon-chevron-up"></use></svg>
+          </button>
+
+          <!-- Mid-Session Quick Utilities -->
+          <div class="utility-row">
+            <button type="button" class="util-pill" @click="activeSheet = 'cues'">
+              <svg class="icon icon-sm"><use href="#icon-info"></use></svg>
+              <span>Cues</span>
+            </button>
+
+            <button type="button" class="util-pill" @click="parkCurrentExercise">
+              <svg class="icon icon-sm"><use href="#icon-swap"></use></svg>
+              <span>Machine Taken</span>
+            </button>
+
+            <button
+              type="button"
+              class="util-pill"
+              :class="{ active: state.settings.audioMode !== 'silent' }"
+              @click="cycleAudioMode"
+            >
+              <svg class="icon icon-sm">
+                <use :href="state.settings.audioMode === 'silent' ? '#icon-mute' : '#icon-volume'"></use>
+              </svg>
+              <span>
+                {{
+                  state.settings.audioMode === 'chimes'
+                    ? 'Chimes'
+                    : state.settings.audioMode === 'coach'
+                    ? 'Coach'
+                    : 'Silent'
+                }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="util-pill icon-only"
+              aria-label="Session Settings"
+              @click="activeSheet = 'settings'"
+            >
+              <svg class="icon"><use href="#icon-sliders"></use></svg>
+            </button>
+          </div>
+
+          <!-- Mode-Specific Primary Bottom Trigger -->
+          <button
+            v-if="awaitingFeelPrompt"
+            type="button"
+            class="cta-secondary"
+            @click="submitExerciseFeel('solid')"
+          >
+            Log as Solid &amp; Continue
+          </button>
+
+          <div
+            v-else-if="currentItem.mode === 'strength' && activeSession.timer?.kind === 'rest'"
+            class="timer-adjust-row"
+          >
+            <button type="button" class="adj-btn" @click="adjustActiveTimerSeconds(-15)">−15s</button>
+            <button type="button" class="adj-btn" @click="adjustActiveTimerSeconds(15)">+15s</button>
+            <button type="button" class="adj-btn" @click="toggleTimerPause">
+              {{ activeSession.timer.paused ? 'Resume' : 'Pause' }}
+            </button>
+            <button type="button" class="adj-btn primary-skip" @click="skipRestTimer">
+              Skip
+            </button>
+          </div>
+
+          <div
+            v-else-if="
+              currentItem.mode === 'strength' &&
+              (activeSession.timer?.kind === 'hold-leadin' || activeSession.timer?.kind === 'hold')
+            "
+            class="cta-row"
+          >
+            <button type="button" class="cta-secondary" @click="toggleTimerPause">
+              {{ activeSession.timer.paused ? 'Resume' : 'Pause' }}
+            </button>
+            <button type="button" class="cta-primary" @click="completeStrengthSet">
+              <svg class="icon"><use href="#icon-check"></use></svg>
+              <span>Log Set {{ currentItem.currentSet }}</span>
+            </button>
+          </div>
+
+          <template v-else-if="currentItem.mode === 'strength'">
+            <div v-if="currentItem.holdSec > 0" class="cta-row">
+              <button type="button" class="cta-secondary" @click="completeStrengthSet">
+                Done
+              </button>
+              <button type="button" class="cta-primary" @click="startHoldTimer">
+                <svg class="icon"><use href="#icon-play"></use></svg>
+                <span>Start {{ currentItem.holdSec }}s Hold · Set {{ currentItem.currentSet }}</span>
+              </button>
+            </div>
+            <button v-else type="button" class="cta-primary" @click="completeStrengthSet">
+              <svg class="icon"><use href="#icon-check"></use></svg>
+              <span>
+                {{
+                  currentItem.currentSet < currentItem.sets
+                    ? 'Log Set ' + currentItem.currentSet + ' · Start ' + currentItem.restSec + 's Rest'
+                    : 'Complete Final Set ' + currentItem.currentSet
+                }}
+              </span>
+            </button>
+          </template>
+
+          <template v-else-if="currentItem.mode === 'intervals'">
+            <button
+              v-if="!activeSession.timer"
+              type="button"
+              class="cta-primary"
+              @click="startIntervalsEngine"
+            >
+              <svg class="icon"><use href="#icon-play"></use></svg>
+              <span>Start {{ currentItem.rounds }}-Round Intervals</span>
+            </button>
+            <div v-else class="cta-row">
+              <button type="button" class="cta-secondary" @click="toggleTimerPause">
+                {{ activeSession.timer.paused ? 'Resume' : 'Pause' }}
+              </button>
+              <button type="button" class="cta-primary" @click="skipIntervalPhase">
+                <span>Skip Phase</span>
+              </button>
+            </div>
+          </template>
+
+          <template v-else>
+            <button
+              v-if="!activeSession.timer"
+              type="button"
+              class="cta-primary"
+              @click="startSteadyEngine"
+            >
+              <svg class="icon"><use href="#icon-play"></use></svg>
+              <span>Start {{ formatDurationCompact(currentItem.durationSec) }} Timer</span>
+            </button>
+            <div v-else class="cta-row">
+              <button type="button" class="cta-secondary" @click="toggleTimerPause">
+                {{ activeSession.timer.paused ? 'Resume' : 'Pause' }}
+              </button>
+              <button type="button" class="cta-primary" @click="finishTimedExerciseNow">
+                <svg class="icon"><use href="#icon-check"></use></svg>
+                <span>Complete</span>
+              </button>
+            </div>
+          </template>
+        </footer>
+      </section>
+
+      <!-- =========================================================
+           SCREEN 3: WORKOUT RECEIPT
+      ========================================================== -->
+      <section v-else-if="screen === 'receipt' && lastReceipt" class="screen-view">
+        <header class="telemetry-bar">
+          <div class="brand-mark">
+            <span class="status-led"></span>
+            <span>WORKOUT RECEIPT</span>
+          </div>
+          <div class="telemetry-badges">
+            <span class="micro-badge accent">Cycle {{ lastReceipt.cycleCount }}</span>
+          </div>
+        </header>
+
+        <article class="receipt-card">
+          <div class="receipt-crest">
+            <svg class="icon icon-lg"><use href="#icon-check"></use></svg>
+          </div>
+
+          <div>
+            <div class="eyebrow">SESSION {{ lastReceipt.sessionNumber }} BANKED</div>
+            <h1 class="deck-title" style="margin-top: 4px">{{ lastReceipt.title }}</h1>
+          </div>
+
+          <div class="receipt-stats-grid">
+            <div class="stat-box">
+              <div class="stat-value">{{ lastReceipt.durationMin }} min</div>
+              <div class="stat-label">Duration</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">{{ lastReceipt.totalSets }}</div>
+              <div class="stat-label">Sets &amp; Blocks</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">
+                {{ lastReceipt.totalVolume.toLocaleString() }} {{ lastReceipt.unit }}
+              </div>
+              <div class="stat-label">Volume Moved</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">{{ state.totalCompletedSessions }}</div>
+              <div class="stat-label">Total Sessions</div>
+            </div>
+          </div>
+
+          <div v-if="lastReceipt.promptBackup" class="alert-strip amber" style="text-align: left">
+            <span>5 sessions since your last iCloud snapshot. Save a backup copy now?</span>
+            <div class="alert-actions">
+              <button type="button" class="mini-btn accent" @click="triggerICloudFileBackup">
+                Backup
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <footer class="thumb-dock">
+          <div class="utility-row">
+            <button type="button" class="util-pill" @click="triggerICloudFileBackup">
+              <svg class="icon icon-sm"><use href="#icon-share"></use></svg>
+              <span>Backup to iCloud</span>
+            </button>
+            <button type="button" class="util-pill" @click="copyRecoveryCode">
+              <svg class="icon icon-sm"><use href="#icon-copy"></use></svg>
+              <span>Copy Recovery Code</span>
+            </button>
+          </div>
+
+          <button type="button" class="cta-primary" @click="closeReceiptToDeck">
+            <svg class="icon"><use href="#icon-check"></use></svg>
+            <span>Done · Queue Next Session</span>
+          </button>
+        </footer>
+      </section>
+
+      <!-- =========================================================
+           BOTTOM SHEETS (QUEUE, BODY GUARD, CUES, SETTINGS, HISTORY)
+      ========================================================== -->
+      <Transition name="sheet">
+        <div
+          v-if="activeSheet"
+          class="sheet-backdrop"
+          @click.self="activeSheet = null"
+        >
+          <!-- 1. TAP-TO-JUMP EXERCISE QUEUE SHEET -->
+          <div v-if="activeSheet === 'queue' && activeSession" class="bottom-sheet">
+            <div class="sheet-handle"></div>
+            <div class="sheet-header">
+              <h2 class="sheet-title">Session Queue (Tap to Jump)</h2>
+              <button type="button" class="sheet-close-btn" @click="activeSheet = null">Done</button>
+            </div>
+            <div class="sheet-body">
+              <button
+                v-for="(item, idx) in activeSession.items"
+                :key="item.slotIndex"
+                type="button"
+                class="sheet-item"
+                :class="{
+                  active: idx === activeSession.activeIndex,
+                  parked: item.status === 'parked',
+                  done: item.status === 'completed'
+                }"
+                :disabled="item.status === 'completed'"
+                @click="jumpToQueueItem(idx)"
+              >
+                <div class="preview-left">
+                  <div class="preview-name">{{ item.name }}</div>
+                  <div class="preview-sub">
+                    <span v-if="item.mode === 'strength'">
+                      {{ item.completedSets.length }}/{{ item.sets }} sets · {{ item.reps }}
+                    </span>
+                    <span v-else-if="item.mode === 'intervals'">{{ item.rounds }} rounds</span>
+                    <span v-else>{{ formatDurationCompact(item.durationSec) }}</span>
+                  </div>
+                </div>
+                <span
+                  class="micro-badge"
+                  :class="{
+                    accent: idx === activeSession.activeIndex,
+                    warn: item.status === 'parked'
+                  }"
+                >
+                  {{
+                    idx === activeSession.activeIndex
+                      ? 'Active'
+                      : item.status === 'parked'
+                      ? 'Parked'
+                      : item.status === 'completed'
+                      ? 'Done'
+                      : 'Jump'
+                  }}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 2. BODY GUARD INJURY PROTECTION SHEET -->
+          <div v-else-if="activeSheet === 'bodyguard'" class="bottom-sheet">
+            <div class="sheet-handle"></div>
+            <div class="sheet-header">
+              <h2 class="sheet-title">Body Guard · Safe Swaps</h2>
+              <button type="button" class="sheet-close-btn" @click="activeSheet = null">Done</button>
+            </div>
+            <div class="sheet-body">
+              <button
+                v-for="region in BODY_REGIONS"
+                :key="region.id"
+                type="button"
+                class="guard-item"
+                :class="{ enabled: Boolean(state.bodyGuards[region.id]) }"
+                @click="toggleBodyGuard(region.id)"
+              >
+                <div>
+                  <div class="preview-name">{{ region.label }}</div>
+                  <div class="gap-detail" style="margin-top: 4px">{{ region.detail }}</div>
+                </div>
+                <span class="micro-badge" :class="{ warn: Boolean(state.bodyGuards[region.id]) }">
+                  {{ state.bodyGuards[region.id] ? 'Guarded' : 'Clear' }}
+                </span>
+              </button>
+
+              <button
+                v-if="activeGuardIds.length > 0"
+                type="button"
+                class="mini-btn"
+                style="padding: 12px; text-align: center"
+                @click="clearAllBodyGuards"
+              >
+                Clear All Joint Guards
+              </button>
+            </div>
+          </div>
+
+          <!-- 3. BIOMECHANICAL FORM CUES SHEET -->
+          <div v-else-if="activeSheet === 'cues' && currentItem" class="bottom-sheet">
+            <div class="sheet-handle"></div>
+            <div class="sheet-header">
+              <h2 class="sheet-title">{{ currentItem.name }}</h2>
+              <button type="button" class="sheet-close-btn" @click="activeSheet = null">Close</button>
+            </div>
+            <div class="sheet-body">
+              <div
+                v-for="(cue, idx) in currentItem.cues"
+                :key="idx"
+                class="cue-row"
+              >
+                <span class="cue-num">{{ idx + 1 }}</span>
+                <span>{{ cue }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. SETTINGS, CALIBRATION & 3-LAYER DATA VAULT -->
+          <div v-else-if="activeSheet === 'settings'" class="bottom-sheet">
+            <div class="sheet-handle"></div>
+            <div class="sheet-header">
+              <h2 class="sheet-title">Instrument &amp; Data Vault</h2>
+              <button type="button" class="sheet-close-btn" @click="activeSheet = null">Done</button>
+            </div>
+
+            <div class="sheet-body">
+              <!-- Audio Engine -->
+              <div class="settings-group">
+                <div class="settings-label">Music-Friendly Audio</div>
+                <div class="segmented-control">
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    :class="{ active: state.settings.audioMode === 'chimes' }"
+                    @click="setAudioMode('chimes')"
+                  >
+                    Chimes
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    :class="{ active: state.settings.audioMode === 'coach' }"
+                    @click="setAudioMode('coach')"
+                  >
+                    Coach + Chimes
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    :class="{ active: state.settings.audioMode === 'silent' }"
+                    @click="setAudioMode('silent')"
+                  >
+                    Silent
+                  </button>
+                </div>
+
+                <div v-if="state.settings.audioMode === 'coach'" class="field-row">
+                  <span>Coach Voice Pace ({{ state.settings.voiceRate.toFixed(1) }}×)</span>
+                  <input
+                    v-model.number="state.settings.voiceRate"
+                    type="range"
+                    min="0.8"
+                    max="1.3"
+                    step="0.1"
+                    class="range-slider"
+                    style="width: 140px"
+                  >
+                </div>
+              </div>
+
+              <!-- Gym Units & Leg Press Sled Calibration -->
+              <div class="settings-group">
+                <div class="settings-label">Gym Calibration</div>
+                <div class="segmented-control">
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    :class="{ active: state.settings.unit === 'kg' }"
+                    @click="setUnit('kg')"
+                  >
+                    Kilograms (kg)
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    :class="{ active: state.settings.unit === 'lb' }"
+                    @click="setUnit('lb')"
+                  >
+                    Pounds (lb)
+                  </button>
+                </div>
+
+                <div class="field-row">
+                  <span>Leg Press Empty Sled ({{ state.settings.unit }})</span>
+                  <input
+                    v-if="state.settings.unit === 'kg'"
+                    v-model.number="state.settings.sledWeightKg"
+                    type="number"
+                    inputmode="decimal"
+                    min="0"
+                    max="150"
+                    step="5"
+                    class="number-input"
+                  >
+                  <input
+                    v-else
+                    v-model.number="state.settings.sledWeightLb"
+                    type="number"
+                    inputmode="decimal"
+                    min="0"
+                    max="300"
+                    step="5"
+                    class="number-input"
+                  >
+                </div>
+              </div>
+
+              <!-- 3-Layer Data Defense -->
+              <div class="settings-group">
+                <div class="field-row">
+                  <span class="settings-label">3-Layer Vault</span>
+                  <span class="micro-badge accent">
+                    {{ storagePersisted ? 'WebKit Locked' : 'Dual-DB Active' }} · {{ state.totalCompletedSessions }} logged
+                  </span>
+                </div>
+
+                <div class="vault-grid">
+                  <button type="button" class="vault-btn" @click="triggerICloudFileBackup">
+                    <svg class="icon icon-sm"><use href="#icon-share"></use></svg>
+                    <span>iCloud Backup</span>
+                  </button>
+
+                  <button type="button" class="vault-btn" @click="copyRecoveryCode">
+                    <svg class="icon icon-sm"><use href="#icon-copy"></use></svg>
+                    <span>Copy Code</span>
+                  </button>
+
+                  <label class="vault-btn">
+                    <span>Import JSON</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      style="display: none"
+                      @change="handleBackupFileImport"
+                    >
+                  </label>
+
+                  <button type="button" class="vault-btn" @click="activeSheet = 'history'">
+                    <span>Session Log</span>
+                  </button>
+                </div>
+
+                <input
+                  v-model="recoveryInput"
+                  type="text"
+                  placeholder="Paste IP1-... recovery code to restore"
+                  class="code-input"
+                >
+                <button
+                  v-if="recoveryInput.trim().length > 0"
+                  type="button"
+                  class="vault-btn"
+                  style="width: 100%"
+                  @click="restoreFromRecoveryCode"
+                >
+                  Restore from Recovery Code
+                </button>
+              </div>
+
+              <button
+                v-if="screen === 'session'"
+                type="button"
+                class="danger-btn"
+                @click="abortWorkoutSession"
+              >
+                Exit Active Workout Session
+              </button>
+            </div>
+          </div>
+
+          <!-- 5. WORKOUT HISTORY LOG SHEET -->
+          <div v-else-if="activeSheet === 'history'" class="bottom-sheet">
+            <div class="sheet-handle"></div>
+            <div class="sheet-header">
+              <h2 class="sheet-title">Completed Sessions</h2>
+              <button type="button" class="sheet-close-btn" @click="activeSheet = 'settings'">
+                Back
+              </button>
+            </div>
+            <div class="sheet-body">
+              <div v-if="state.history.length === 0" class="gap-detail" style="padding: 16px 4px">
+                Your completed workout receipts will appear here.
+              </div>
+              <div
+                v-for="entry in state.history"
+                :key="entry.id"
+                class="preview-row"
+              >
+                <div class="preview-left">
+                  <div class="preview-name">S{{ entry.sessionNumber }} · {{ entry.title }}</div>
+                  <div class="preview-sub">
+                    <span>{{ new Date(entry.completedAt).toLocaleDateString() }}</span>
+                    <span>· {{ entry.durationMin }}m · {{ entry.totalSets }} sets</span>
+                  </div>
+                </div>
+                <div class="preview-right">
+                  <div class="preview-load">
+                    {{ entry.totalVolume.toLocaleString() }} {{ entry.unit }}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
+      });
+    }
+  </script>
 </body>
 </html>
