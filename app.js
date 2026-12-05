@@ -93,10 +93,14 @@ function formatDurationCompact(totalSeconds) {
 }
 
 const App = {
-  setup() {
+  props: {
+    saved: { type: Object, default: null },
+    persisted: { type: Boolean, default: false }
+  },
+  setup(props) {
     const state = reactive(createDefaultState());
     const isHydrated = ref(false);
-    const storagePersisted = ref(false);
+    const storagePersisted = ref(props.persisted === true);
     const standalone = ref(isStandalonePWA());
 
     // Navigation & overlays
@@ -108,7 +112,6 @@ const App = {
     // Ephemeral UI state
     const nowTick = ref(Date.now());
     const showElapsedClock = ref(false);
-    const awaitingFeelPrompt = ref(false);
     const lastReceipt = ref(null);
     const recoveryInput = ref('');
     const toast = ref(null);
@@ -116,6 +119,11 @@ const App = {
     let tickIntervalId = null;
     let toastTimeoutId = null;
     let saveDebounceId = null;
+
+    if (props.saved) {
+      hydrateIntoReactiveState(props.saved);
+    }
+    isHydrated.value = true;
 
     function showToast(message, tone = 'neutral', durationMs = 2600) {
       if (toastTimeoutId) clearTimeout(toastTimeoutId);
@@ -148,10 +156,10 @@ const App = {
     );
 
     const staleGuardIds = computed(() => {
-      const now = nowTick.value;
+      const hourBucket = Math.floor(nowTick.value / 3600000);
       return BODY_REGIONS.filter((r) => {
         const ts = state.bodyGuards[r.id];
-        return ts && now - ts >= STALE_GUARD_MS;
+        return ts && hourBucket * 3600000 - ts >= STALE_GUARD_MS;
       }).map((r) => r.label);
     });
 
@@ -182,8 +190,10 @@ const App = {
     }
 
     // --- GAP-AWARENESS INTELLIGENCE ---
+    const todayKey = computed(() => startOfLocalDay(nowTick.value));
+
     const gapAnalysis = computed(() => {
-      const daysOff = calendarDaysBetween(state.lastCompletedAt, nowTick.value);
+      const daysOff = calendarDaysBetween(state.lastCompletedAt, todayKey.value);
 
       if (daysOff === null) {
         return {
@@ -247,7 +257,7 @@ const App = {
           daysOff,
           badge: `${daysOff}d Off · Smart Re-Entry`,
           headline: 'Smart Re-Entry Protection',
-          detail: 'Trimmed 1 set per lift and dialed loads to 92.5% to prevent heavy soreness.',
+          detail: `Loads dialed toward ~${Math.round(0.925 * 100)}% and volume trimmed on longer lifts to prevent heavy soreness.`,
           loadFactor: 0.925,
           setDelta: -1,
           suppressOverload: true,
@@ -260,7 +270,7 @@ const App = {
         daysOff,
         badge: `${daysOff}d Off · Ramp-Back`,
         headline: 'Tendon Ramp-Back Active',
-        detail: 'Loads dialed to 90% with reduced volume to rebuild tissue tolerance safely.',
+        detail: `Loads dialed to ${Math.round(0.9 * 100)}% with reduced volume to rebuild tissue tolerance safely.`,
         loadFactor: 0.9,
         setDelta: -1,
         suppressOverload: true,
@@ -321,11 +331,12 @@ const App = {
       }
 
       if (base <= 0) {
-        return { weight: 0, step, weighted: true, badge: 'Set starting load' };
+        return { weight: 0, step, weighted: true, badge: 'Set starting load', modulated: false, base: 0 };
       }
 
       let target = base;
       let badge = memory ? `Last: ${base}${unit}` : `Suggested: ${base}${unit}`;
+      let modulated = false;
 
       const readinessFactor = readinessMode === 'low' ? 0.92 : 1.0;
       const combinedFactor = Math.min(readinessFactor, gap.loadFactor);
@@ -333,7 +344,8 @@ const App = {
       if (combinedFactor < 1.0) {
         target = snapToStep(base * combinedFactor, step);
         if (target <= 0 && base > 0) target = step;
-        const pct = Math.round((1 - combinedFactor) * 100);
+        modulated = true;
+        const pct = Math.round((1 - target / base) * 100);
         badge = `-${pct}% Deload`;
       } else if (memory && !gap.suppressOverload) {
         if (
@@ -348,42 +360,43 @@ const App = {
         }
       }
 
-      return { weight: target, step, weighted: true, badge };
+      return { weight: target, step, weighted: true, badge, modulated, base };
     }
 
     // --- BODY GUARD SAFE SWAP RESOLVER ---
     function resolveSafeExercise(baseExerciseId, usedIdsInSession) {
       const guards = activeGuardIds.value;
       const original = EXERCISE_LIBRARY[baseExerciseId];
-      if (!original || guards.length === 0 || !original.swaps) {
-        return { exercise: original, swappedFor: null };
+      if (!original || guards.length === 0) {
+        return { exercise: original || null, swappedFor: null };
       }
 
-      const triggeredRegion = guards.find((g) => Boolean(original.swaps[g]));
+      const triggeredRegion = guards.find((g) => Boolean(original.swaps?.[g]));
       if (!triggeredRegion) {
         return { exercise: original, swappedFor: null };
       }
 
-      const rawCandidates = original.swaps[triggeredRegion];
-      const candidates = Array.isArray(rawCandidates) ? rawCandidates : [rawCandidates];
-
-      const isConflictFree = (candId) => {
-        const cand = EXERCISE_LIBRARY[candId];
-        if (!cand) return false;
-        if (!cand.swaps) return true;
-        return !guards.some((g) => Boolean(cand.swaps[g]));
+      const resolveTransitively = (id, depth) => {
+        const ex = EXERCISE_LIBRARY[id];
+        if (!ex || depth > 3) return null;
+        const region = guards.find((g) => Boolean(ex.swaps?.[g]));
+        if (!region) {
+          return usedIdsInSession.has(ex.id) ? null : ex;
+        }
+        const rawCandidates = ex.swaps[region];
+        const candidates = Array.isArray(rawCandidates) ? rawCandidates : [rawCandidates];
+        const nextId = candidates.find((c) => !usedIdsInSession.has(c)) ?? candidates[0];
+        return resolveTransitively(nextId, depth + 1);
       };
 
-      let chosenId =
-        candidates.find((id) => isConflictFree(id) && !usedIdsInSession.has(id)) ||
-        candidates.find((id) => isConflictFree(id)) ||
-        candidates[0];
-
-      const replacement = EXERCISE_LIBRARY[chosenId] || original;
+      const replacement = resolveTransitively(baseExerciseId, 0);
       const regionMeta = BODY_REGIONS.find((r) => r.id === triggeredRegion);
       return {
         exercise: replacement,
-        swappedFor: replacement.id !== original.id ? regionMeta?.shortLabel || triggeredRegion : null
+        swappedFor:
+          replacement && replacement.id !== original.id
+            ? regionMeta?.shortLabel || triggeredRegion
+            : null
       };
     }
 
@@ -399,7 +412,7 @@ const App = {
       const readinessMode = state.readiness;
       const express = state.expressMode;
       const gap = gapAnalysis.value;
-      const usedIds = new Set();
+      const guards = activeGuardIds.value;
       let trimmedAccessories = 0;
 
       const sourceItems = rawSession.items.filter((item) => {
@@ -410,8 +423,21 @@ const App = {
         return true;
       });
 
-      const compiledItems = sourceItems.map((item, idx) => {
+      const usedIds = new Set(
+        sourceItems
+          .map((item) => EXERCISE_LIBRARY[item.exerciseId])
+          .filter((ex) => ex && !guards.some((g) => Boolean(ex.swaps?.[g])))
+          .map((ex) => ex.id)
+      );
+      let droppedSwaps = 0;
+
+      const compiledItems = [];
+      sourceItems.forEach((item, idx) => {
         const { exercise, swappedFor } = resolveSafeExercise(item.exerciseId, usedIds);
+        if (!exercise) {
+          droppedSwaps++;
+          return;
+        }
         usedIds.add(exercise.id);
 
         const basePrescription = swappedFor
@@ -490,7 +516,7 @@ const App = {
           estSeconds = durationSec;
         }
 
-        return {
+        compiledItems.push({
           slotIndex: idx,
           originalExerciseId: item.exerciseId,
           exerciseId: exercise.id,
@@ -514,12 +540,13 @@ const App = {
           weightStep: weightInfo.step,
           weighted: weightInfo.weighted,
           weightBadge: weightInfo.badge,
+          modulated: weightInfo.modulated === true,
           adaptationNote,
           swappedFor,
           cues: exercise.cues,
           voiceCue: exercise.voiceCue,
           estSeconds
-        };
+        });
       });
 
       const totalEstSeconds = compiledItems.reduce((acc, it) => acc + it.estSeconds, 0);
@@ -536,6 +563,7 @@ const App = {
         readiness: readinessMode,
         expressMode: express,
         trimmedAccessories,
+        droppedSwaps,
         estMinutes: Math.max(8, Math.round(totalEstSeconds / 60)),
         items: compiledItems
       };
@@ -576,6 +604,16 @@ const App = {
       const sess = state.liveSession;
       if (!sess) return null;
       return sess.items[sess.activeIndex] || null;
+    });
+
+    const awaitingFeelPrompt = computed(() => {
+      const it = currentItem.value;
+      return (
+        !!it &&
+        it.weighted &&
+        it.status === 'active' &&
+        it.completedSets.length >= it.sets
+      );
     });
 
     const upNextItem = computed(() => {
@@ -684,6 +722,13 @@ const App = {
       skippedRecoveryFromIndex.value = null;
 
       const plan = compiledPreview.value;
+      if (plan.droppedSwaps > 0) {
+        showToast(
+          `${plan.droppedSwaps} lift${plan.droppedSwaps > 1 ? 's' : ''} skipped — no joint-safe swap available`,
+          'amber',
+          3600
+        );
+      }
       const unit = state.settings.unit;
 
       const liveItems = plan.items.map((it, index) => ({
@@ -712,7 +757,6 @@ const App = {
         timer: null
       };
 
-      awaitingFeelPrompt.value = false;
       showElapsedClock.value = false;
       screen.value = 'session';
       wakeLockManager.acquire();
@@ -744,7 +788,10 @@ const App = {
       let weightKg = prev.weightKg || 0;
       let weightLb = prev.weightLb || 0;
 
-      if (item.weighted && item.workingWeight > 0) {
+      const liftedHeavier = (item.workingWeight || 0) > (item.targetWeight || 0);
+      const rebaseline = item.weighted && item.workingWeight > 0 && !(item.modulated && !liftedHeavier);
+
+      if (rebaseline) {
         if (unit === 'kg') {
           weightKg = item.workingWeight;
           const lbStep = EQUIPMENT_RULES[item.equipment]?.stepLb || 5;
@@ -793,6 +840,7 @@ const App = {
       const sess = state.liveSession;
       const item = currentItem.value;
       if (!sess || !item) return;
+      if (item.completedSets.length >= item.sets) return;
 
       audioEngine.unlock();
       sess.timer = null;
@@ -804,8 +852,6 @@ const App = {
         reps: item.reps,
         completedAt: Date.now()
       });
-
-      persistWeightMemory(item, item.feel);
 
       if (item.currentSet < item.sets) {
         audioEngine.playCue('rest');
@@ -824,7 +870,6 @@ const App = {
       } else {
         audioEngine.playCue('start');
         if (item.weighted) {
-          awaitingFeelPrompt.value = true;
           scheduleSave(true);
         } else {
           finalizeCurrentItem('solid');
@@ -837,7 +882,6 @@ const App = {
       if (!item) return;
       audioEngine.unlock();
       audioEngine.playCue('tap');
-      awaitingFeelPrompt.value = false;
       finalizeCurrentItem(feel);
     }
 
@@ -969,7 +1013,6 @@ const App = {
       item.status = 'completed';
       persistWeightMemory(item, feelRating);
       sess.timer = null;
-      awaitingFeelPrompt.value = false;
 
       const nextIdx = findNextRunnableIndex(sess);
       if (nextIdx !== -1) {
@@ -1010,7 +1053,6 @@ const App = {
       audioEngine.unlock();
       audioEngine.playCue('tap');
       sess.timer = null;
-      awaitingFeelPrompt.value = false;
       item.status = 'parked';
 
       sess.activeIndex = candidateIdx;
@@ -1039,7 +1081,6 @@ const App = {
       }
 
       sess.timer = null;
-      awaitingFeelPrompt.value = false;
       sess.activeIndex = targetIndex;
       target.status = 'active';
       activeSheet.value = null;
@@ -1119,12 +1160,11 @@ const App = {
       audioEngine.unlock();
       audioEngine.stopAll();
       state.liveSession = null;
-      awaitingFeelPrompt.value = false;
       activeSheet.value = null;
       screen.value = 'deck';
       wakeLockManager.release();
       scheduleSave(true);
-      showToast('Session exited — progress saved up to last set', 'neutral');
+      showToast('Session exited — logged sets kept, loads update on lift completion', 'neutral');
     }
 
     function closeReceiptToDeck() {
@@ -1304,6 +1344,25 @@ const App = {
       }
     }
 
+    const dataReplaceArmed = ref(false);
+    let dataReplaceArmTimeoutId = null;
+
+    function armDataReplace(event = null) {
+      if (dataReplaceArmed.value) {
+        dataReplaceArmed.value = false;
+        if (dataReplaceArmTimeoutId) clearTimeout(dataReplaceArmTimeoutId);
+        return true;
+      }
+      if (event) event.preventDefault();
+      dataReplaceArmed.value = true;
+      showToast('This replaces all data — tap again to confirm', 'amber', 4200);
+      if (dataReplaceArmTimeoutId) clearTimeout(dataReplaceArmTimeoutId);
+      dataReplaceArmTimeoutId = setTimeout(() => {
+        dataReplaceArmed.value = false;
+      }, 4000);
+      return false;
+    }
+
     function restoreFromRecoveryCode() {
       audioEngine.unlock();
       const raw = recoveryInput.value.trim();
@@ -1352,6 +1411,11 @@ const App = {
       audioEngine.setVoiceRate(state.settings.voiceRate);
     }
 
+    function handleRestoreFromRecoveryCode(event) {
+      if (!armDataReplace(event)) return;
+      restoreFromRecoveryCode();
+    }
+
     function dismissStandaloneBanner() {
       state.dismissedInstallHint = true;
       scheduleSave(true);
@@ -1378,16 +1442,19 @@ const App = {
       }
     );
 
-    onMounted(async () => {
-      const initResult = await storageEngine.init();
-      storagePersisted.value = initResult.persisted;
-
-      const saved = await storageEngine.loadState();
-      if (saved) {
-        hydrateIntoReactiveState(saved);
+    watch(
+      () => state.liveSession,
+      (sess) => {
+        if (!sess && screen.value === 'session') {
+          screen.value = 'deck';
+          activeSheet.value = null;
+          wakeLockManager.release();
+          audioEngine.stopAll();
+        }
       }
-      isHydrated.value = true;
+    );
 
+    onMounted(() => {
       if (state.liveSession && Array.isArray(state.liveSession.items)) {
         screen.value = 'session';
         wakeLockManager.acquire();
@@ -1398,6 +1465,7 @@ const App = {
       }
 
       tickIntervalId = setInterval(() => {
+        if (!state.liveSession?.timer) return;
         processTimerTick(Date.now());
       }, 200);
 
@@ -1440,6 +1508,7 @@ const App = {
       lastReceipt,
       recoveryInput,
       toast,
+      dataReplaceArmed,
 
       // Computed intelligence & active session views
       ambientTone,
@@ -1494,9 +1563,17 @@ const App = {
       triggerICloudFileBackup,
       copyRecoveryCode,
       restoreFromRecoveryCode,
+      handleRestoreFromRecoveryCode,
+      armDataReplace,
       handleBackupFileImport
     };
   }
 };
 
-createApp(App).mount('#app');
+async function bootstrap() {
+  await storageEngine.init();
+  const saved = await storageEngine.loadState();
+  createApp(App, { saved, persisted: storageEngine.persisted === true }).mount('#app');
+}
+
+bootstrap();

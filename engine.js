@@ -279,6 +279,12 @@ class AudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
+    if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
+      try {
+        navigator.audioSession.type = 'transient';
+      } catch (_) {}
+    }
+
     if (!this.unlocked) {
       try {
         const buffer = ctx.createBuffer(1, 1, 22050);
