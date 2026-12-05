@@ -11,11 +11,16 @@ import {
 
 import {
   PROGRAM_SESSIONS,
-  EXERCISE_LIBRARY,
-  BODY_REGIONS,
   EQUIPMENT_RULES,
   LEG_PRESS_PLATES
 } from './workouts.js';
+
+import {
+  buildExerciseMemory,
+  resolveExerciseWeight,
+  resolveSafeExercise,
+  seedUsedExerciseIds
+} from './exercise-logic.js';
 
 import {
   storageEngine,
@@ -25,7 +30,6 @@ import {
   isStandalonePWA
 } from './engine.js';
 
-const KG_TO_LB = 2.20462262;
 const STALE_GUARD_MS = 72 * 60 * 60 * 1000;
 
 function createDefaultState() {
@@ -74,12 +78,6 @@ function calendarDaysBetween(earlierTs, laterTs) {
   return Math.max(0, Math.round(diffMs / 86400000));
 }
 
-function snapToStep(value, step) {
-  if (!step || step <= 0) return Math.round(value);
-  const snapped = Math.round(value / step) * step;
-  return Number(Math.max(0, snapped).toFixed(2));
-}
-
 function formatClock(totalSeconds) {
   const safe = Math.max(0, Math.ceil(totalSeconds));
   const mins = Math.floor(safe / 60);
@@ -93,10 +91,14 @@ function formatDurationCompact(totalSeconds) {
 }
 
 const App = {
-  setup() {
+  props: {
+    saved: { type: Object, default: null },
+    persisted: { type: Boolean, default: false }
+  },
+  setup(props) {
     const state = reactive(createDefaultState());
     const isHydrated = ref(false);
-    const storagePersisted = ref(false);
+    const storagePersisted = ref(props.persisted === true);
     const standalone = ref(isStandalonePWA());
 
     // Navigation & overlays
@@ -108,7 +110,6 @@ const App = {
     // Ephemeral UI state
     const nowTick = ref(Date.now());
     const showElapsedClock = ref(false);
-    const awaitingFeelPrompt = ref(false);
     const lastReceipt = ref(null);
     const recoveryInput = ref('');
     const toast = ref(null);
@@ -116,6 +117,11 @@ const App = {
     let tickIntervalId = null;
     let toastTimeoutId = null;
     let saveDebounceId = null;
+
+    if (props.saved) {
+      hydrateIntoReactiveState(props.saved);
+    }
+    isHydrated.value = true;
 
     function showToast(message, tone = 'neutral', durationMs = 2600) {
       if (toastTimeoutId) clearTimeout(toastTimeoutId);
@@ -148,10 +154,10 @@ const App = {
     );
 
     const staleGuardIds = computed(() => {
-      const now = nowTick.value;
+      const hourBucket = Math.floor(nowTick.value / 3600000);
       return BODY_REGIONS.filter((r) => {
         const ts = state.bodyGuards[r.id];
-        return ts && now - ts >= STALE_GUARD_MS;
+        return ts && hourBucket * 3600000 - ts >= STALE_GUARD_MS;
       }).map((r) => r.label);
     });
 
@@ -182,8 +188,10 @@ const App = {
     }
 
     // --- GAP-AWARENESS INTELLIGENCE ---
+    const todayKey = computed(() => startOfLocalDay(nowTick.value));
+
     const gapAnalysis = computed(() => {
-      const daysOff = calendarDaysBetween(state.lastCompletedAt, nowTick.value);
+      const daysOff = calendarDaysBetween(state.lastCompletedAt, todayKey.value);
 
       if (daysOff === null) {
         return {
@@ -242,26 +250,28 @@ const App = {
       }
 
       if (daysOff <= 13) {
+        const loadFactor = 0.925;
         return {
           status: 'rust-shake',
           daysOff,
           badge: `${daysOff}d Off · Smart Re-Entry`,
           headline: 'Smart Re-Entry Protection',
-          detail: 'Trimmed 1 set per lift and dialed loads to 92.5% to prevent heavy soreness.',
-          loadFactor: 0.925,
+          detail: `Loads dialed toward ~${Math.round(loadFactor * 100)}% and volume trimmed on longer lifts to prevent heavy soreness.`,
+          loadFactor,
           setDelta: -1,
           suppressOverload: true,
           recommendResetToFirst: false
         };
       }
 
+      const loadFactor = 0.9;
       return {
         status: 'ramp-back',
         daysOff,
         badge: `${daysOff}d Off · Ramp-Back`,
         headline: 'Tendon Ramp-Back Active',
-        detail: 'Loads dialed to 90% with reduced volume to rebuild tissue tolerance safely.',
-        loadFactor: 0.9,
+        detail: `Loads dialed to ${Math.round(loadFactor * 100)}% with reduced volume to rebuild tissue tolerance safely.`,
+        loadFactor,
         setDelta: -1,
         suppressOverload: true,
         recommendResetToFirst: state.currentSessionIndex !== 0
@@ -296,97 +306,6 @@ const App = {
       showToast('Queued Session 1 Full-Body Primer', 'emerald');
     }
 
-    // --- WEIGHT & EQUIPMENT RESOLUTION ---
-    function resolveExerciseWeight(exerciseId, readinessMode, gap) {
-      const ex = EXERCISE_LIBRARY[exerciseId];
-      if (!ex) return { weight: 0, step: 0, weighted: false, badge: null };
-
-      const rule = EQUIPMENT_RULES[ex.equipment] || { stepKg: 0, stepLb: 0, weighted: false };
-      if (!rule.weighted) {
-        return { weight: 0, step: 0, weighted: false, badge: null };
-      }
-
-      const unit = state.settings.unit;
-      const step = unit === 'kg' ? rule.stepKg : rule.stepLb;
-      const memory = state.exerciseMemory[exerciseId];
-
-      let base = 0;
-      if (memory) {
-        base =
-          unit === 'kg'
-            ? memory.weightKg
-            : memory.weightLb ?? snapToStep(memory.weightKg * KG_TO_LB, step);
-      } else if (ex.defaultKg > 0) {
-        base = unit === 'kg' ? ex.defaultKg : snapToStep(ex.defaultKg * KG_TO_LB, step);
-      }
-
-      if (base <= 0) {
-        return { weight: 0, step, weighted: true, badge: 'Set starting load' };
-      }
-
-      let target = base;
-      let badge = memory ? `Last: ${base}${unit}` : `Suggested: ${base}${unit}`;
-
-      const readinessFactor = readinessMode === 'low' ? 0.92 : 1.0;
-      const combinedFactor = Math.min(readinessFactor, gap.loadFactor);
-
-      if (combinedFactor < 1.0) {
-        target = snapToStep(base * combinedFactor, step);
-        if (target <= 0 && base > 0) target = step;
-        const pct = Math.round((1 - combinedFactor) * 100);
-        badge = `-${pct}% Deload`;
-      } else if (memory && !gap.suppressOverload) {
-        if (
-          readinessMode === 'charged' &&
-          (memory.lastFeel === 'easy' || memory.lastFeel === 'solid')
-        ) {
-          target = Number((base + step).toFixed(2));
-          badge = `+${step}${unit} Overload`;
-        } else if (readinessMode === 'steady' && memory.lastFeel === 'easy') {
-          target = Number((base + step).toFixed(2));
-          badge = `+${step}${unit} (Easy last time)`;
-        }
-      }
-
-      return { weight: target, step, weighted: true, badge };
-    }
-
-    // --- BODY GUARD SAFE SWAP RESOLVER ---
-    function resolveSafeExercise(baseExerciseId, usedIdsInSession) {
-      const guards = activeGuardIds.value;
-      const original = EXERCISE_LIBRARY[baseExerciseId];
-      if (!original || guards.length === 0 || !original.swaps) {
-        return { exercise: original, swappedFor: null };
-      }
-
-      const triggeredRegion = guards.find((g) => Boolean(original.swaps[g]));
-      if (!triggeredRegion) {
-        return { exercise: original, swappedFor: null };
-      }
-
-      const rawCandidates = original.swaps[triggeredRegion];
-      const candidates = Array.isArray(rawCandidates) ? rawCandidates : [rawCandidates];
-
-      const isConflictFree = (candId) => {
-        const cand = EXERCISE_LIBRARY[candId];
-        if (!cand) return false;
-        if (!cand.swaps) return true;
-        return !guards.some((g) => Boolean(cand.swaps[g]));
-      };
-
-      let chosenId =
-        candidates.find((id) => isConflictFree(id) && !usedIdsInSession.has(id)) ||
-        candidates.find((id) => isConflictFree(id)) ||
-        candidates[0];
-
-      const replacement = EXERCISE_LIBRARY[chosenId] || original;
-      const regionMeta = BODY_REGIONS.find((r) => r.id === triggeredRegion);
-      return {
-        exercise: replacement,
-        swappedFor: replacement.id !== original.id ? regionMeta?.shortLabel || triggeredRegion : null
-      };
-    }
-
     // --- AUTOREGULATED SESSION COMPILER ---
     const viewedSessionIndex = computed(() => {
       const len = PROGRAM_SESSIONS.length;
@@ -399,7 +318,7 @@ const App = {
       const readinessMode = state.readiness;
       const express = state.expressMode;
       const gap = gapAnalysis.value;
-      const usedIds = new Set();
+      const guards = activeGuardIds.value;
       let trimmedAccessories = 0;
 
       const sourceItems = rawSession.items.filter((item) => {
@@ -410,8 +329,19 @@ const App = {
         return true;
       });
 
-      const compiledItems = sourceItems.map((item, idx) => {
-        const { exercise, swappedFor } = resolveSafeExercise(item.exerciseId, usedIds);
+      const usedIds = seedUsedExerciseIds(
+        sourceItems.map((item) => item.exerciseId),
+        guards
+      );
+      let droppedSwaps = 0;
+
+      const compiledItems = [];
+      sourceItems.forEach((item, idx) => {
+        const { exercise, swappedFor } = resolveSafeExercise(item.exerciseId, usedIds, guards);
+        if (!exercise) {
+          droppedSwaps++;
+          return;
+        }
         usedIds.add(exercise.id);
 
         const basePrescription = swappedFor
@@ -478,7 +408,13 @@ const App = {
           }
         }
 
-        const weightInfo = resolveExerciseWeight(exercise.id, readinessMode, gap);
+        const weightInfo = resolveExerciseWeight(
+          exercise.id,
+          readinessMode,
+          gap,
+          state.settings.unit,
+          state.exerciseMemory[exercise.id] || null
+        );
 
         let estSeconds = 0;
         if (effectiveMode === 'strength') {
@@ -490,7 +426,7 @@ const App = {
           estSeconds = durationSec;
         }
 
-        return {
+        compiledItems.push({
           slotIndex: idx,
           originalExerciseId: item.exerciseId,
           exerciseId: exercise.id,
@@ -514,12 +450,13 @@ const App = {
           weightStep: weightInfo.step,
           weighted: weightInfo.weighted,
           weightBadge: weightInfo.badge,
+          modulated: weightInfo.modulated === true,
           adaptationNote,
           swappedFor,
           cues: exercise.cues,
           voiceCue: exercise.voiceCue,
           estSeconds
-        };
+        });
       });
 
       const totalEstSeconds = compiledItems.reduce((acc, it) => acc + it.estSeconds, 0);
@@ -536,6 +473,7 @@ const App = {
         readiness: readinessMode,
         expressMode: express,
         trimmedAccessories,
+        droppedSwaps,
         estMinutes: Math.max(8, Math.round(totalEstSeconds / 60)),
         items: compiledItems
       };
@@ -576,6 +514,16 @@ const App = {
       const sess = state.liveSession;
       if (!sess) return null;
       return sess.items[sess.activeIndex] || null;
+    });
+
+    const awaitingFeelPrompt = computed(() => {
+      const it = currentItem.value;
+      return (
+        !!it &&
+        it.weighted &&
+        it.status === 'active' &&
+        it.completedSets.length >= it.sets
+      );
     });
 
     const upNextItem = computed(() => {
@@ -684,6 +632,13 @@ const App = {
       skippedRecoveryFromIndex.value = null;
 
       const plan = compiledPreview.value;
+      if (plan.droppedSwaps > 0) {
+        showToast(
+          `${plan.droppedSwaps} lift${plan.droppedSwaps > 1 ? 's' : ''} skipped — no joint-safe swap available`,
+          'amber',
+          3600
+        );
+      }
       const unit = state.settings.unit;
 
       const liveItems = plan.items.map((it, index) => ({
@@ -712,7 +667,6 @@ const App = {
         timer: null
       };
 
-      awaitingFeelPrompt.value = false;
       showElapsedClock.value = false;
       screen.value = 'session';
       wakeLockManager.acquire();
@@ -740,30 +694,12 @@ const App = {
     function persistWeightMemory(item, feelRating = null) {
       if (!item) return;
       const prev = state.exerciseMemory[item.exerciseId] || {};
-      const unit = state.settings.unit;
-      let weightKg = prev.weightKg || 0;
-      let weightLb = prev.weightLb || 0;
-
-      if (item.weighted && item.workingWeight > 0) {
-        if (unit === 'kg') {
-          weightKg = item.workingWeight;
-          const lbStep = EQUIPMENT_RULES[item.equipment]?.stepLb || 5;
-          weightLb = snapToStep(item.workingWeight * KG_TO_LB, lbStep);
-        } else {
-          weightLb = item.workingWeight;
-          const kgStep = EQUIPMENT_RULES[item.equipment]?.stepKg || 2.5;
-          weightKg = snapToStep(item.workingWeight / KG_TO_LB, kgStep);
-        }
-      }
-
-      state.exerciseMemory[item.exerciseId] = {
-        weightKg,
-        weightLb,
-        lastUnit: unit,
-        lastFeel: feelRating || prev.lastFeel || 'solid',
-        lastReps: item.reps || prev.lastReps || null,
-        updatedAt: Date.now()
-      };
+      state.exerciseMemory[item.exerciseId] = buildExerciseMemory(
+        prev,
+        item,
+        feelRating,
+        state.settings.unit
+      );
     }
 
     // --- STRENGTH & ISOMETRIC HOLD FLOW ---
@@ -793,6 +729,7 @@ const App = {
       const sess = state.liveSession;
       const item = currentItem.value;
       if (!sess || !item) return;
+      if (item.completedSets.length >= item.sets) return;
 
       audioEngine.unlock();
       sess.timer = null;
@@ -804,8 +741,6 @@ const App = {
         reps: item.reps,
         completedAt: Date.now()
       });
-
-      persistWeightMemory(item, item.feel);
 
       if (item.currentSet < item.sets) {
         audioEngine.playCue('rest');
@@ -824,7 +759,6 @@ const App = {
       } else {
         audioEngine.playCue('start');
         if (item.weighted) {
-          awaitingFeelPrompt.value = true;
           scheduleSave(true);
         } else {
           finalizeCurrentItem('solid');
@@ -834,10 +768,9 @@ const App = {
 
     function submitExerciseFeel(feel) {
       const item = currentItem.value;
-      if (!item) return;
+      if (!item || !awaitingFeelPrompt.value) return;
       audioEngine.unlock();
       audioEngine.playCue('tap');
-      awaitingFeelPrompt.value = false;
       finalizeCurrentItem(feel);
     }
 
@@ -969,7 +902,6 @@ const App = {
       item.status = 'completed';
       persistWeightMemory(item, feelRating);
       sess.timer = null;
-      awaitingFeelPrompt.value = false;
 
       const nextIdx = findNextRunnableIndex(sess);
       if (nextIdx !== -1) {
@@ -1010,7 +942,6 @@ const App = {
       audioEngine.unlock();
       audioEngine.playCue('tap');
       sess.timer = null;
-      awaitingFeelPrompt.value = false;
       item.status = 'parked';
 
       sess.activeIndex = candidateIdx;
@@ -1039,7 +970,6 @@ const App = {
       }
 
       sess.timer = null;
-      awaitingFeelPrompt.value = false;
       sess.activeIndex = targetIndex;
       target.status = 'active';
       activeSheet.value = null;
@@ -1106,8 +1036,8 @@ const App = {
       }
 
       lastReceipt.value = summary;
-      state.liveSession = null;
       screen.value = 'receipt';
+      state.liveSession = null;
 
       audioEngine.playCue('complete');
       audioEngine.speak(sess.closerVoice || 'Session complete', true);
@@ -1118,13 +1048,12 @@ const App = {
     function abortWorkoutSession() {
       audioEngine.unlock();
       audioEngine.stopAll();
-      state.liveSession = null;
-      awaitingFeelPrompt.value = false;
-      activeSheet.value = null;
       screen.value = 'deck';
+      activeSheet.value = null;
+      state.liveSession = null;
       wakeLockManager.release();
       scheduleSave(true);
-      showToast('Session exited — progress saved up to last set', 'neutral');
+      showToast('Session exited — logged sets kept, loads update on lift completion', 'neutral');
     }
 
     function closeReceiptToDeck() {
@@ -1304,6 +1233,25 @@ const App = {
       }
     }
 
+    const dataReplaceArmed = ref(null);
+    let dataReplaceArmTimeoutId = null;
+
+    function armDataReplace(key, event = null) {
+      if (dataReplaceArmed.value === key) {
+        dataReplaceArmed.value = null;
+        if (dataReplaceArmTimeoutId) clearTimeout(dataReplaceArmTimeoutId);
+        return true;
+      }
+      if (event) event.preventDefault();
+      dataReplaceArmed.value = key;
+      showToast('This replaces all data — tap again to confirm', 'amber', 4000);
+      if (dataReplaceArmTimeoutId) clearTimeout(dataReplaceArmTimeoutId);
+      dataReplaceArmTimeoutId = setTimeout(() => {
+        dataReplaceArmed.value = null;
+      }, 4000);
+      return false;
+    }
+
     function restoreFromRecoveryCode() {
       audioEngine.unlock();
       const raw = recoveryInput.value.trim();
@@ -1352,6 +1300,11 @@ const App = {
       audioEngine.setVoiceRate(state.settings.voiceRate);
     }
 
+    function handleRestoreFromRecoveryCode(event) {
+      if (!armDataReplace('recovery-code', event)) return;
+      restoreFromRecoveryCode();
+    }
+
     function dismissStandaloneBanner() {
       state.dismissedInstallHint = true;
       scheduleSave(true);
@@ -1378,16 +1331,19 @@ const App = {
       }
     );
 
-    onMounted(async () => {
-      const initResult = await storageEngine.init();
-      storagePersisted.value = initResult.persisted;
-
-      const saved = await storageEngine.loadState();
-      if (saved) {
-        hydrateIntoReactiveState(saved);
+    watch(
+      () => state.liveSession,
+      (sess) => {
+        if (!sess && screen.value === 'session') {
+          screen.value = 'deck';
+          activeSheet.value = null;
+          wakeLockManager.release();
+          audioEngine.stopAll();
+        }
       }
-      isHydrated.value = true;
+    );
 
+    onMounted(() => {
       if (state.liveSession && Array.isArray(state.liveSession.items)) {
         screen.value = 'session';
         wakeLockManager.acquire();
@@ -1398,6 +1354,7 @@ const App = {
       }
 
       tickIntervalId = setInterval(() => {
+        if (!state.liveSession?.timer) return;
         processTimerTick(Date.now());
       }, 200);
 
@@ -1440,6 +1397,7 @@ const App = {
       lastReceipt,
       recoveryInput,
       toast,
+      dataReplaceArmed,
 
       // Computed intelligence & active session views
       ambientTone,
@@ -1493,10 +1451,17 @@ const App = {
       setUnit,
       triggerICloudFileBackup,
       copyRecoveryCode,
-      restoreFromRecoveryCode,
+      handleRestoreFromRecoveryCode,
+      armDataReplace,
       handleBackupFileImport
     };
   }
 };
 
-createApp(App).mount('#app');
+async function bootstrap() {
+  await storageEngine.init();
+  const saved = await storageEngine.loadState();
+  createApp(App, { saved, persisted: storageEngine.persisted === true }).mount('#app');
+}
+
+bootstrap();
