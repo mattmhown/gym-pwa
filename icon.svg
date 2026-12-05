@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="oledGlow" cx="50%" cy="22%" r="65%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#09090b" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="#09090b" />
+  <rect width="512" height="512" rx="112" fill="url(#oledGlow)" />
+
+  <g
+    stroke="#34d399"
+    stroke-width="24"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    fill="none"
+  >
+    <!-- Outer weight plates -->
+    <line x1="92" y1="196" x2="92" y2="316" />
+    <line x1="138" y1="156" x2="138" y2="356" />
+
+    <!-- Left bar + precision pulse wave -->
+    <polyline points="138,256 202,256 232,188 264,324 294,256 374,256" />
+
+    <!-- Right weight plates -->
+    <line x1="374" y1="156" x2="374" y2="356" />
+    <line x1="420" y1="196" x2="420" y2="316" />
+  </g>
+</svg>
