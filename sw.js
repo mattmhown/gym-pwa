@@ -1,6 +1,6 @@
 // Atomic, build-stamped precache. Bump BUILD_HASH whenever any shipped file
 // changes; the new worker installs fully, then takes over on the next launch.
-const BUILD_HASH = 'ironpulse-v1.1.0';
+const BUILD_HASH = 'ironpulse-v1.1.1';
 const CACHE = `ironpulse-${BUILD_HASH}`;
 
 const ASSETS = [
@@ -10,6 +10,7 @@ const ASSETS = [
   './app.js',
   './workouts.js',
   './engine.js',
+  './exercise-logic.js',
   './vendor/vue.esm-browser.prod.js',
   './icon.svg',
   './manifest.json'

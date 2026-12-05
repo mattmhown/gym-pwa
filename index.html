@@ -238,6 +238,9 @@
               <template v-if="compiledPreview.trimmedAccessories > 0">
                 · Express (-{{ compiledPreview.trimmedAccessories }} accessory)
               </template>
+              <template v-if="compiledPreview.droppedSwaps > 0">
+                · {{ compiledPreview.droppedSwaps }} skipped (no safe swap)
+              </template>
             </p>
 
             <div class="preview-list">
@@ -1107,8 +1110,8 @@
                     <span>Copy Code</span>
                   </button>
 
-                  <label class="vault-btn" @click="armDataReplace">
-                    <span>{{ dataReplaceArmed ? 'Tap Again: Replace All' : 'Import JSON' }}</span>
+                  <label class="vault-btn" @click="armDataReplace('import', $event)">
+                    <span>{{ dataReplaceArmed === 'import' ? 'Tap Again: Replace All' : 'Import JSON' }}</span>
                     <input
                       type="file"
                       accept=".json,application/json"
@@ -1135,7 +1138,7 @@
                   style="width: 100%"
                   @click="handleRestoreFromRecoveryCode"
                 >
-                  {{ dataReplaceArmed ? 'Tap Again: Replace All Data' : 'Restore from Recovery Code' }}
+                  {{ dataReplaceArmed === 'recovery-code' ? 'Tap Again: Replace All Data' : 'Restore from Recovery Code' }}
                 </button>
               </div>
 

@@ -11,11 +11,16 @@ import {
 
 import {
   PROGRAM_SESSIONS,
-  EXERCISE_LIBRARY,
-  BODY_REGIONS,
   EQUIPMENT_RULES,
   LEG_PRESS_PLATES
 } from './workouts.js';
+
+import {
+  buildExerciseMemory,
+  resolveExerciseWeight,
+  resolveSafeExercise,
+  seedUsedExerciseIds
+} from './exercise-logic.js';
 
 import {
   storageEngine,
@@ -25,7 +30,6 @@ import {
   isStandalonePWA
 } from './engine.js';
 
-const KG_TO_LB = 2.20462262;
 const STALE_GUARD_MS = 72 * 60 * 60 * 1000;
 
 function createDefaultState() {
@@ -72,12 +76,6 @@ function calendarDaysBetween(earlierTs, laterTs) {
   if (!earlierTs) return null;
   const diffMs = startOfLocalDay(laterTs) - startOfLocalDay(earlierTs);
   return Math.max(0, Math.round(diffMs / 86400000));
-}
-
-function snapToStep(value, step) {
-  if (!step || step <= 0) return Math.round(value);
-  const snapped = Math.round(value / step) * step;
-  return Number(Math.max(0, snapped).toFixed(2));
 }
 
 function formatClock(totalSeconds) {
@@ -252,26 +250,28 @@ const App = {
       }
 
       if (daysOff <= 13) {
+        const loadFactor = 0.925;
         return {
           status: 'rust-shake',
           daysOff,
           badge: `${daysOff}d Off · Smart Re-Entry`,
           headline: 'Smart Re-Entry Protection',
-          detail: `Loads dialed toward ~${Math.round(0.925 * 100)}% and volume trimmed on longer lifts to prevent heavy soreness.`,
-          loadFactor: 0.925,
+          detail: `Loads dialed toward ~${Math.round(loadFactor * 100)}% and volume trimmed on longer lifts to prevent heavy soreness.`,
+          loadFactor,
           setDelta: -1,
           suppressOverload: true,
           recommendResetToFirst: false
         };
       }
 
+      const loadFactor = 0.9;
       return {
         status: 'ramp-back',
         daysOff,
         badge: `${daysOff}d Off · Ramp-Back`,
         headline: 'Tendon Ramp-Back Active',
-        detail: `Loads dialed to ${Math.round(0.9 * 100)}% with reduced volume to rebuild tissue tolerance safely.`,
-        loadFactor: 0.9,
+        detail: `Loads dialed to ${Math.round(loadFactor * 100)}% with reduced volume to rebuild tissue tolerance safely.`,
+        loadFactor,
         setDelta: -1,
         suppressOverload: true,
         recommendResetToFirst: state.currentSessionIndex !== 0
@@ -306,100 +306,6 @@ const App = {
       showToast('Queued Session 1 Full-Body Primer', 'emerald');
     }
 
-    // --- WEIGHT & EQUIPMENT RESOLUTION ---
-    function resolveExerciseWeight(exerciseId, readinessMode, gap) {
-      const ex = EXERCISE_LIBRARY[exerciseId];
-      if (!ex) return { weight: 0, step: 0, weighted: false, badge: null };
-
-      const rule = EQUIPMENT_RULES[ex.equipment] || { stepKg: 0, stepLb: 0, weighted: false };
-      if (!rule.weighted) {
-        return { weight: 0, step: 0, weighted: false, badge: null };
-      }
-
-      const unit = state.settings.unit;
-      const step = unit === 'kg' ? rule.stepKg : rule.stepLb;
-      const memory = state.exerciseMemory[exerciseId];
-
-      let base = 0;
-      if (memory) {
-        base =
-          unit === 'kg'
-            ? memory.weightKg
-            : memory.weightLb ?? snapToStep(memory.weightKg * KG_TO_LB, step);
-      } else if (ex.defaultKg > 0) {
-        base = unit === 'kg' ? ex.defaultKg : snapToStep(ex.defaultKg * KG_TO_LB, step);
-      }
-
-      if (base <= 0) {
-        return { weight: 0, step, weighted: true, badge: 'Set starting load', modulated: false, base: 0 };
-      }
-
-      let target = base;
-      let badge = memory ? `Last: ${base}${unit}` : `Suggested: ${base}${unit}`;
-      let modulated = false;
-
-      const readinessFactor = readinessMode === 'low' ? 0.92 : 1.0;
-      const combinedFactor = Math.min(readinessFactor, gap.loadFactor);
-
-      if (combinedFactor < 1.0) {
-        target = snapToStep(base * combinedFactor, step);
-        if (target <= 0 && base > 0) target = step;
-        modulated = true;
-        const pct = Math.round((1 - target / base) * 100);
-        badge = `-${pct}% Deload`;
-      } else if (memory && !gap.suppressOverload) {
-        if (
-          readinessMode === 'charged' &&
-          (memory.lastFeel === 'easy' || memory.lastFeel === 'solid')
-        ) {
-          target = Number((base + step).toFixed(2));
-          badge = `+${step}${unit} Overload`;
-        } else if (readinessMode === 'steady' && memory.lastFeel === 'easy') {
-          target = Number((base + step).toFixed(2));
-          badge = `+${step}${unit} (Easy last time)`;
-        }
-      }
-
-      return { weight: target, step, weighted: true, badge, modulated, base };
-    }
-
-    // --- BODY GUARD SAFE SWAP RESOLVER ---
-    function resolveSafeExercise(baseExerciseId, usedIdsInSession) {
-      const guards = activeGuardIds.value;
-      const original = EXERCISE_LIBRARY[baseExerciseId];
-      if (!original || guards.length === 0) {
-        return { exercise: original || null, swappedFor: null };
-      }
-
-      const triggeredRegion = guards.find((g) => Boolean(original.swaps?.[g]));
-      if (!triggeredRegion) {
-        return { exercise: original, swappedFor: null };
-      }
-
-      const resolveTransitively = (id, depth) => {
-        const ex = EXERCISE_LIBRARY[id];
-        if (!ex || depth > 3) return null;
-        const region = guards.find((g) => Boolean(ex.swaps?.[g]));
-        if (!region) {
-          return usedIdsInSession.has(ex.id) ? null : ex;
-        }
-        const rawCandidates = ex.swaps[region];
-        const candidates = Array.isArray(rawCandidates) ? rawCandidates : [rawCandidates];
-        const nextId = candidates.find((c) => !usedIdsInSession.has(c)) ?? candidates[0];
-        return resolveTransitively(nextId, depth + 1);
-      };
-
-      const replacement = resolveTransitively(baseExerciseId, 0);
-      const regionMeta = BODY_REGIONS.find((r) => r.id === triggeredRegion);
-      return {
-        exercise: replacement,
-        swappedFor:
-          replacement && replacement.id !== original.id
-            ? regionMeta?.shortLabel || triggeredRegion
-            : null
-      };
-    }
-
     // --- AUTOREGULATED SESSION COMPILER ---
     const viewedSessionIndex = computed(() => {
       const len = PROGRAM_SESSIONS.length;
@@ -423,17 +329,15 @@ const App = {
         return true;
       });
 
-      const usedIds = new Set(
-        sourceItems
-          .map((item) => EXERCISE_LIBRARY[item.exerciseId])
-          .filter((ex) => ex && !guards.some((g) => Boolean(ex.swaps?.[g])))
-          .map((ex) => ex.id)
+      const usedIds = seedUsedExerciseIds(
+        sourceItems.map((item) => item.exerciseId),
+        guards
       );
       let droppedSwaps = 0;
 
       const compiledItems = [];
       sourceItems.forEach((item, idx) => {
-        const { exercise, swappedFor } = resolveSafeExercise(item.exerciseId, usedIds);
+        const { exercise, swappedFor } = resolveSafeExercise(item.exerciseId, usedIds, guards);
         if (!exercise) {
           droppedSwaps++;
           return;
@@ -504,7 +408,13 @@ const App = {
           }
         }
 
-        const weightInfo = resolveExerciseWeight(exercise.id, readinessMode, gap);
+        const weightInfo = resolveExerciseWeight(
+          exercise.id,
+          readinessMode,
+          gap,
+          state.settings.unit,
+          state.exerciseMemory[exercise.id] || null
+        );
 
         let estSeconds = 0;
         if (effectiveMode === 'strength') {
@@ -784,33 +694,12 @@ const App = {
     function persistWeightMemory(item, feelRating = null) {
       if (!item) return;
       const prev = state.exerciseMemory[item.exerciseId] || {};
-      const unit = state.settings.unit;
-      let weightKg = prev.weightKg || 0;
-      let weightLb = prev.weightLb || 0;
-
-      const liftedHeavier = (item.workingWeight || 0) > (item.targetWeight || 0);
-      const rebaseline = item.weighted && item.workingWeight > 0 && !(item.modulated && !liftedHeavier);
-
-      if (rebaseline) {
-        if (unit === 'kg') {
-          weightKg = item.workingWeight;
-          const lbStep = EQUIPMENT_RULES[item.equipment]?.stepLb || 5;
-          weightLb = snapToStep(item.workingWeight * KG_TO_LB, lbStep);
-        } else {
-          weightLb = item.workingWeight;
-          const kgStep = EQUIPMENT_RULES[item.equipment]?.stepKg || 2.5;
-          weightKg = snapToStep(item.workingWeight / KG_TO_LB, kgStep);
-        }
-      }
-
-      state.exerciseMemory[item.exerciseId] = {
-        weightKg,
-        weightLb,
-        lastUnit: unit,
-        lastFeel: feelRating || prev.lastFeel || 'solid',
-        lastReps: item.reps || prev.lastReps || null,
-        updatedAt: Date.now()
-      };
+      state.exerciseMemory[item.exerciseId] = buildExerciseMemory(
+        prev,
+        item,
+        feelRating,
+        state.settings.unit
+      );
     }
 
     // --- STRENGTH & ISOMETRIC HOLD FLOW ---
@@ -879,7 +768,7 @@ const App = {
 
     function submitExerciseFeel(feel) {
       const item = currentItem.value;
-      if (!item) return;
+      if (!item || !awaitingFeelPrompt.value) return;
       audioEngine.unlock();
       audioEngine.playCue('tap');
       finalizeCurrentItem(feel);
@@ -1147,8 +1036,8 @@ const App = {
       }
 
       lastReceipt.value = summary;
-      state.liveSession = null;
       screen.value = 'receipt';
+      state.liveSession = null;
 
       audioEngine.playCue('complete');
       audioEngine.speak(sess.closerVoice || 'Session complete', true);
@@ -1159,9 +1048,9 @@ const App = {
     function abortWorkoutSession() {
       audioEngine.unlock();
       audioEngine.stopAll();
-      state.liveSession = null;
-      activeSheet.value = null;
       screen.value = 'deck';
+      activeSheet.value = null;
+      state.liveSession = null;
       wakeLockManager.release();
       scheduleSave(true);
       showToast('Session exited — logged sets kept, loads update on lift completion', 'neutral');
@@ -1344,21 +1233,21 @@ const App = {
       }
     }
 
-    const dataReplaceArmed = ref(false);
+    const dataReplaceArmed = ref(null);
     let dataReplaceArmTimeoutId = null;
 
-    function armDataReplace(event = null) {
-      if (dataReplaceArmed.value) {
-        dataReplaceArmed.value = false;
+    function armDataReplace(key, event = null) {
+      if (dataReplaceArmed.value === key) {
+        dataReplaceArmed.value = null;
         if (dataReplaceArmTimeoutId) clearTimeout(dataReplaceArmTimeoutId);
         return true;
       }
       if (event) event.preventDefault();
-      dataReplaceArmed.value = true;
-      showToast('This replaces all data — tap again to confirm', 'amber', 4200);
+      dataReplaceArmed.value = key;
+      showToast('This replaces all data — tap again to confirm', 'amber', 4000);
       if (dataReplaceArmTimeoutId) clearTimeout(dataReplaceArmTimeoutId);
       dataReplaceArmTimeoutId = setTimeout(() => {
-        dataReplaceArmed.value = false;
+        dataReplaceArmed.value = null;
       }, 4000);
       return false;
     }
@@ -1412,7 +1301,7 @@ const App = {
     }
 
     function handleRestoreFromRecoveryCode(event) {
-      if (!armDataReplace(event)) return;
+      if (!armDataReplace('recovery-code', event)) return;
       restoreFromRecoveryCode();
     }
 
@@ -1562,7 +1451,6 @@ const App = {
       setUnit,
       triggerICloudFileBackup,
       copyRecoveryCode,
-      restoreFromRecoveryCode,
       handleRestoreFromRecoveryCode,
       armDataReplace,
       handleBackupFileImport

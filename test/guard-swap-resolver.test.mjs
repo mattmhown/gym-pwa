@@ -7,42 +7,20 @@ import {
   BODY_REGIONS
 } from '../workouts.js';
 
+import {
+  buildExerciseMemory,
+  resolveExerciseWeight,
+  resolveSafeExercise,
+  seedUsedExerciseIds
+} from '../exercise-logic.js';
+
 const GUARD_IDS = BODY_REGIONS.map((r) => r.id);
-
-function resolveSafeExercise(baseExerciseId, usedIdsInSession, guards) {
-  const original = EXERCISE_LIBRARY[baseExerciseId];
-  if (!original || guards.length === 0) {
-    return { exercise: original || null, swappedFor: null };
-  }
-
-  const triggeredRegion = guards.find((g) => Boolean(original.swaps?.[g]));
-  if (!triggeredRegion) {
-    return { exercise: original, swappedFor: null };
-  }
-
-  const resolveTransitively = (id, depth) => {
-    const ex = EXERCISE_LIBRARY[id];
-    if (!ex || depth > 3) return null;
-    const region = guards.find((g) => Boolean(ex.swaps?.[g]));
-    if (!region) {
-      return usedIdsInSession.has(ex.id) ? null : ex;
-    }
-    const rawCandidates = ex.swaps[region];
-    const candidates = Array.isArray(rawCandidates) ? rawCandidates : [rawCandidates];
-    const nextId = candidates.find((c) => !usedIdsInSession.has(c)) ?? candidates[0];
-    return resolveTransitively(nextId, depth + 1);
-  };
-
-  const replacement = resolveTransitively(baseExerciseId, 0);
-  return { exercise: replacement, swappedFor: null };
-}
+const STEADY_GAP = { loadFactor: 1.0, suppressOverload: false, daysOff: 0 };
 
 function compileResolvedSession(rawSession, guards) {
-  const usedIds = new Set(
-    rawSession.items
-      .map((item) => EXERCISE_LIBRARY[item.exerciseId])
-      .filter((ex) => ex && !guards.some((g) => Boolean(ex.swaps?.[g])))
-      .map((ex) => ex.id)
+  const usedIds = seedUsedExerciseIds(
+    rawSession.items.map((item) => item.exerciseId),
+    guards
   );
 
   const resolved = [];
@@ -99,113 +77,104 @@ test('body-guard swaps never duplicate an exercise within a session', () => {
   }
 });
 
-function snapToStep(value, step) {
-  if (!step || step <= 0) return Math.round(value);
-  const snapped = Math.round(value / step) * step;
-  return Number(Math.max(0, snapped).toFixed(2));
-}
-
-function resolveExerciseWeight(base, step, opts = {}) {
-  const { readiness = 'steady', loadFactor = 1.0, suppressOverload = false, lastFeel = null } = opts;
-  const memory = Boolean(lastFeel !== undefined);
-  let target = base;
-  let modulated = false;
-
-  const readinessFactor = readiness === 'low' ? 0.92 : 1.0;
-  const combinedFactor = Math.min(readinessFactor, loadFactor);
-
-  if (combinedFactor < 1.0) {
-    target = snapToStep(base * combinedFactor, step);
-    if (target <= 0 && base > 0) target = step;
-    modulated = true;
-  } else if (memory && !suppressOverload) {
-    if (readiness === 'charged' && (lastFeel === 'easy' || lastFeel === 'solid')) {
-      target = Number((base + step).toFixed(2));
-    } else if (readiness === 'steady' && lastFeel === 'easy') {
-      target = Number((base + step).toFixed(2));
-    }
-  }
-
-  return { weight: target, modulated, base };
-}
-
-function persistWeightMemory(prev, item, feelRating = null) {
-  const liftedHeavier = (item.workingWeight || 0) > (item.targetWeight || 0);
-  const rebaseline =
-    item.weighted && item.workingWeight > 0 && !(item.modulated && !liftedHeavier);
-  return {
-    weightKg: rebaseline ? item.workingWeight : prev.weightKg || 0,
-    lastFeel: feelRating || prev.lastFeel || 'solid'
-  };
-}
+test('exhausted swap chains drop the slot instead of duplicating', () => {
+  const used = new Set(['glute_bridge_band', 'leg_press_high']);
+  const { exercise } = resolveSafeExercise('db_rdl', used, ['lowerBack']);
+  assert.equal(exercise, null);
+});
 
 test('an Easy rating progresses the weight exactly once per session', () => {
-  let mem = { weightKg: 20, lastFeel: null };
+  let mem = { weightKg: 20, weightLb: 45, lastFeel: null };
 
-  let w = resolveExerciseWeight(mem.weightKg, 2.5, { lastFeel: mem.lastFeel });
-  assert.equal(w.weight, 20);
-  mem = persistWeightMemory(mem, { weighted: true, workingWeight: w.weight, targetWeight: w.weight, modulated: w.modulated });
-  assert.equal(mem.weightKg, 20, 'mid-exercise set logging must not re-baseline');
-  assert.equal(mem.lastFeel, 'solid', "stale feel from a previous session must not attach");
-
-  w = resolveExerciseWeight(mem.weightKg, 2.5, { lastFeel: mem.lastFeel });
+  let w = resolveExerciseWeight('db_bench_press', 'steady', STEADY_GAP, 'kg', mem);
   assert.equal(w.weight, 20);
 
-  mem = persistWeightMemory(mem, { weighted: true, workingWeight: w.weight, targetWeight: w.weight, modulated: w.modulated }, 'easy');
-  w = resolveExerciseWeight(mem.weightKg, 2.5, { lastFeel: mem.lastFeel });
+  mem = buildExerciseMemory(mem, {
+    weighted: true,
+    workingWeight: w.weight,
+    targetWeight: w.weight,
+    modulated: w.modulated,
+    equipment: 'dumbbell',
+    reps: '10'
+  }, null, 'kg');
+  assert.equal(mem.weightKg, 20, 'memory written before a known feel keeps the baseline');
+  assert.equal(mem.lastFeel, 'solid', 'stale feel must not be inherited as a rating');
+
+  w = resolveExerciseWeight('db_bench_press', 'steady', STEADY_GAP, 'kg', mem);
+  assert.equal(w.weight, 20, 'no feel rating -> no overload');
+
+  mem = buildExerciseMemory(mem, {
+    weighted: true,
+    workingWeight: w.weight,
+    targetWeight: w.weight,
+    modulated: w.modulated,
+    equipment: 'dumbbell'
+  }, 'easy', 'kg');
+  w = resolveExerciseWeight('db_bench_press', 'steady', STEADY_GAP, 'kg', mem);
   assert.equal(w.weight, 22.5, 'one Easy rating adds one step');
 
-  mem = persistWeightMemory(mem, { weighted: true, workingWeight: w.weight, targetWeight: w.weight, modulated: w.modulated }, 'easy');
-  w = resolveExerciseWeight(mem.weightKg, 2.5, { lastFeel: mem.lastFeel });
+  mem = buildExerciseMemory(mem, {
+    weighted: true,
+    workingWeight: w.weight,
+    targetWeight: w.weight,
+    modulated: w.modulated,
+    equipment: 'dumbbell'
+  }, 'easy', 'kg');
+  w = resolveExerciseWeight('db_bench_press', 'steady', STEADY_GAP, 'kg', mem);
   assert.equal(w.weight, 25, 'the next session progresses once more, not twice');
 });
 
 test('deload targets never become the stored baseline', () => {
-  const mem = { weightKg: 105, lastFeel: 'solid' };
-  const deload = resolveExerciseWeight(mem.weightKg, 10, { readiness: 'low' });
+  const mem = { weightKg: 105, weightLb: 230, lastFeel: 'solid' };
+  const deload = resolveExerciseWeight('leg_press', 'low', STEADY_GAP, 'kg', mem);
   assert.equal(deload.weight, 100);
   assert.equal(deload.modulated, true);
 
-  const after = persistWeightMemory(mem, {
+  const after = buildExerciseMemory(mem, {
     weighted: true,
     workingWeight: deload.weight,
     targetWeight: deload.weight,
-    modulated: deload.modulated
-  }, 'solid');
+    modulated: deload.modulated,
+    equipment: 'legpress'
+  }, 'solid', 'kg');
   assert.equal(after.weightKg, 105, 'deload must not re-baseline');
 
-  const next = resolveExerciseWeight(after.weightKg, 10, { lastFeel: after.lastFeel });
+  const next = resolveExerciseWeight('leg_press', 'steady', STEADY_GAP, 'kg', after);
   assert.equal(next.weight, 105);
 });
 
 test('an 8-day layoff on a 25 kg dumbbell holds 25 kg as baseline', () => {
-  const mem = { weightKg: 25, lastFeel: 'solid' };
-  const deload = resolveExerciseWeight(mem.weightKg, 2.5, { loadFactor: 0.9 });
+  const mem = { weightKg: 25, weightLb: 55, lastFeel: 'solid' };
+  const deload = resolveExerciseWeight('db_bench_press', 'steady', { loadFactor: 0.9, suppressOverload: true, daysOff: 8 }, 'kg', mem);
   assert.equal(deload.weight, 22.5);
   assert.equal(deload.modulated, true);
 
-  const after = persistWeightMemory(mem, {
+  const after = buildExerciseMemory(mem, {
     weighted: true,
     workingWeight: deload.weight,
     targetWeight: deload.weight,
-    modulated: deload.modulated
-  }, 'solid');
+    modulated: deload.modulated,
+    equipment: 'dumbbell'
+  }, 'solid', 'kg');
   assert.equal(after.weightKg, 25);
 });
 
 test('lifting heavier than a modulated target re-baselines', () => {
-  const mem = { weightKg: 25, lastFeel: 'solid' };
-  const after = persistWeightMemory(mem, {
+  const mem = { weightKg: 25, weightLb: 55, lastFeel: 'solid' };
+  const after = buildExerciseMemory(mem, {
     weighted: true,
     workingWeight: 27.5,
     targetWeight: 22.5,
-    modulated: true
-  }, 'solid');
+    modulated: true,
+    equipment: 'dumbbell'
+  }, 'solid', 'kg');
   assert.equal(after.weightKg, 27.5);
 });
 
 test('deload badge percentage reflects the snapped target, not the raw factor', () => {
-  const deload = resolveExerciseWeight(105, 10, { readiness: 'low' });
-  const pct = Math.round((1 - deload.weight / deload.base) * 100);
-  assert.equal(pct, 5);
+  const deload = resolveExerciseWeight('leg_press', 'low', STEADY_GAP, 'kg', { weightKg: 105, lastFeel: 'solid' });
+  assert.equal(deload.badge, '-5% Deload');
+
+  const layoff = resolveExerciseWeight('db_bench_press', 'steady', { loadFactor: 0.9, suppressOverload: true, daysOff: 8 }, 'kg', { weightKg: 25, lastFeel: 'solid' });
+  assert.equal(layoff.badge, '-10% Deload');
 });
