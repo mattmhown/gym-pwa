@@ -1269,8 +1269,7 @@ button:disabled {
   font-size: 0.86rem;
 }
 
-.number-input,
-.code-input {
+.number-input {
   background: var(--surface-1);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -1285,11 +1284,6 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-.code-input {
-  width: 100%;
-  font-size: 16px;
-}
-
 .range-slider {
   width: 100%;
   accent-color: var(--accent);
@@ -1297,7 +1291,7 @@ button:disabled {
 
 .vault-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 
@@ -1388,4 +1382,9 @@ button:disabled {
 .toast-leave-to {
   opacity: 0;
   transform: translate(-50%, -10px);
+}
+
+.history-exercises {
+  margin-top: 4px;
+  line-height: 1.35;
 }

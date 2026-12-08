@@ -1,9 +1,11 @@
-const DB_NAME = 'ironpulse_vault_db';
-const DB_VERSION = 1;
-const STORE_NAME = 'state_store';
-const STATE_KEY = 'primary_state_v1';
+// Existing mirror key: current installs already hold their full state here,
+// so switching to localStorage-only needs no migration.
 const LS_KEY = 'ironpulse_state_mirror_v1';
-const RECOVERY_PREFIX = 'IP1';
+
+// Legacy IndexedDB copy (pre single-store). Read once, only if localStorage is empty.
+const LEGACY_DB_NAME = 'ironpulse_vault_db';
+const LEGACY_STORE_NAME = 'state_store';
+const LEGACY_STATE_KEY = 'primary_state_v1';
 
 // --- STANDALONE HOME SCREEN DETECTION ---
 export function isStandalonePWA() {
@@ -15,38 +17,6 @@ export function isStandalonePWA() {
   return Boolean(iosStandalone || displayModeStandalone);
 }
 
-// --- DETERMINISTIC CHECKSUM & UTF-8 BASE64URL HELPERS ---
-function fnv1aHex(str) {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    hash ^= str.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
-function utf8ToBase64Url(str) {
-  const bytes = new TextEncoder().encode(str);
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function base64UrlToUtf8(b64url) {
-  const normalized = b64url.replace(/-/g, '+').replace(/_/g, '/');
-  const padLen = (4 - (normalized.length % 4)) % 4;
-  const padded = normalized + '='.repeat(padLen);
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new TextDecoder().decode(bytes);
-}
-
 function isValidStateObject(candidate) {
   return (
     Boolean(candidate) &&
@@ -56,69 +26,12 @@ function isValidStateObject(candidate) {
   );
 }
 
-// --- 3-LAYER STORAGE ENGINE (WEBKIT PERSIST + INDEXEDDB + LOCALSTORAGE MIRROR) ---
-class StorageEngine {
-  constructor() {
-    this.dbPromise = null;
-    this.persisted = false;
-  }
-
-  async init() {
-    if (typeof navigator !== 'undefined' && navigator.storage) {
-      try {
-        const already =
-          typeof navigator.storage.persisted === 'function'
-            ? await navigator.storage.persisted()
-            : false;
-        this.persisted = already
-          ? true
-          : typeof navigator.storage.persist === 'function'
-          ? await navigator.storage.persist()
-          : false;
-      } catch (_) {
-        this.persisted = false;
-      }
-    }
-
-    await this.openDB();
-    return { persisted: this.persisted };
-  }
-
-  openDB() {
-    if (this.dbPromise) return this.dbPromise;
-    if (typeof indexedDB === 'undefined') {
-      this.dbPromise = Promise.resolve(null);
-      return this.dbPromise;
-    }
-
-    this.dbPromise = new Promise((resolve) => {
-      try {
-        const req = indexedDB.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains(STORE_NAME)) {
-            db.createObjectStore(STORE_NAME);
-          }
-        };
-        req.onsuccess = () => {
-          const db = req.result;
-          db.onversionchange = () => {
-            db.close();
-            this.dbPromise = null;
-          };
-          resolve(db);
-        };
-        req.onerror = () => resolve(null);
-        req.onblocked = () => resolve(null);
-      } catch (_) {
-        resolve(null);
-      }
-    });
-
-    return this.dbPromise;
-  }
-
-  readLocalMirror() {
+// --- STORAGE: ONE SYNCHRONOUS localStorage KEY ---
+// State is ~15 KB per 60 sessions. On iOS, localStorage and IndexedDB share the
+// same origin storage and are cleared together, so a second copy adds no
+// durability; the off-device backup is the JSON export.
+export const storage = {
+  load() {
     try {
       const raw = localStorage.getItem(LS_KEY);
       if (!raw) return null;
@@ -127,101 +40,63 @@ class StorageEngine {
     } catch (_) {
       return null;
     }
-  }
+  },
 
-  writeLocalMirror(plainState) {
+  save(plainState) {
+    if (!isValidStateObject(plainState)) return false;
     try {
       localStorage.setItem(LS_KEY, JSON.stringify(plainState));
       return true;
     } catch (_) {
       return false;
     }
-  }
+  },
 
-  async readIndexedDB() {
-    const db = await this.openDB();
-    if (!db) return null;
+  async requestPersistence() {
+    if (typeof navigator === 'undefined' || !navigator.storage) return false;
+    try {
+      if (typeof navigator.storage.persisted === 'function' && (await navigator.storage.persisted())) {
+        return true;
+      }
+      return typeof navigator.storage.persist === 'function' ? await navigator.storage.persist() : false;
+    } catch (_) {
+      return false;
+    }
+  },
 
+  loadLegacyIndexedDB() {
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.get(STATE_KEY);
-        req.onsuccess = () => {
-          const val = req.result;
-          resolve(isValidStateObject(val) ? val : null);
-        };
+        const req = indexedDB.open(LEGACY_DB_NAME);
+        // The legacy DB never existed on this device: abort so we don't create an empty one.
+        req.onupgradeneeded = () => req.transaction.abort();
         req.onerror = () => resolve(null);
+        req.onblocked = () => resolve(null);
+        req.onsuccess = () => {
+          const db = req.result;
+          const done = (value) => {
+            db.close();
+            resolve(value);
+          };
+          try {
+            if (!db.objectStoreNames.contains(LEGACY_STORE_NAME)) return done(null);
+            const get = db
+              .transaction(LEGACY_STORE_NAME, 'readonly')
+              .objectStore(LEGACY_STORE_NAME)
+              .get(LEGACY_STATE_KEY);
+            get.onsuccess = () => done(isValidStateObject(get.result) ? get.result : null);
+            get.onerror = () => done(null);
+          } catch (_) {
+            done(null);
+          }
+        };
       } catch (_) {
         resolve(null);
       }
     });
   }
-
-  async writeIndexedDB(plainState) {
-    const db = await this.openDB();
-    if (!db) return false;
-
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        store.put(plainState, STATE_KEY);
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      } catch (_) {
-        resolve(false);
-      }
-    });
-  }
-
-  async loadState() {
-    const [idbState, lsState] = await Promise.all([
-      this.readIndexedDB(),
-      Promise.resolve(this.readLocalMirror())
-    ]);
-
-    if (idbState && lsState) {
-      const idbTs = Number(idbState.updatedAt) || 0;
-      const lsTs = Number(lsState.updatedAt) || 0;
-      if (lsTs > idbTs) {
-        this.writeIndexedDB(lsState);
-        return lsState;
-      }
-      if (idbTs > lsTs) {
-        this.writeLocalMirror(idbState);
-      }
-      return idbState;
-    }
-
-    if (idbState) {
-      this.writeLocalMirror(idbState);
-      return idbState;
-    }
-
-    if (lsState) {
-      this.writeIndexedDB(lsState);
-      return lsState;
-    }
-
-    return null;
-  }
-
-  async saveState(plainState) {
-    if (!isValidStateObject(plainState)) return;
-    this.writeLocalMirror(plainState);
-    await this.writeIndexedDB(plainState);
-  }
-
-  saveSyncSnapshot(plainState) {
-    if (!isValidStateObject(plainState)) return;
-    this.writeLocalMirror(plainState);
-    this.writeIndexedDB(plainState);
-  }
-}
-
-export const storageEngine = new StorageEngine();
+};
 
 // --- MUSIC-FRIENDLY WEB AUDIO SYNTH & CONCISE SPEECH COACH ---
 class AudioEngine {
@@ -231,6 +106,7 @@ class AudioEngine {
     this.voiceRate = 1.0;
     this.preferredVoice = null;
     this.unlocked = false;
+    this.ringInSilent = false;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this.refreshVoices();
@@ -260,6 +136,17 @@ class AudioEngine {
     } catch (_) {
       this.preferredVoice = null;
     }
+  }
+
+  // iOS Web Audio defaults to the 'ambient' session: it mixes with Spotify but is
+  // muted by Silent mode. 'playback' rings through Silent mode but pauses other
+  // audio. That trade-off is a user choice, so it is a setting (default: ambient).
+  setRingInSilent(enabled) {
+    this.ringInSilent = Boolean(enabled);
+    if (typeof navigator === 'undefined' || !('audioSession' in navigator)) return;
+    try {
+      navigator.audioSession.type = this.ringInSilent ? 'playback' : 'auto';
+    } catch (_) {}
   }
 
   ensureContext() {
@@ -479,15 +366,13 @@ class WakeLockManager {
 
 export const wakeLockManager = new WakeLockManager();
 
-// --- ICLOUD SHARE SHEET & CHECKSUMMED CLIPBOARD VAULT TOOLS ---
+// --- ICLOUD SHARE SHEET BACKUP & JSON IMPORT ---
 export const backupTools = {
   async exportJSONFile(cleanState) {
-    const serializedState = JSON.stringify(cleanState);
     const envelope = {
       app: 'IronPulse',
       formatVersion: 1,
       exportedAt: new Date().toISOString(),
-      checksum: fnv1aHex(serializedState),
       state: cleanState
     };
 
@@ -519,50 +404,8 @@ export const backupTools = {
     return true;
   },
 
-  encodeRecoveryCode(cleanState) {
-    const json = JSON.stringify(cleanState);
-    const checksum = fnv1aHex(json);
-    const encoded = utf8ToBase64Url(json);
-    return `${RECOVERY_PREFIX}-${checksum}-${encoded}`;
-  },
-
-  decodeRecoveryCode(rawInput) {
-    const compact = String(rawInput).replace(/\s+/g, '');
-    const parts = compact.split('-');
-    if (parts.length < 3 || parts[0] !== RECOVERY_PREFIX) {
-      throw new Error('Recovery code must start with IP1-');
-    }
-
-    const expectedChecksum = parts[1].toLowerCase();
-    const payload = parts.slice(2).join('-');
-
-    let json;
-    try {
-      json = base64UrlToUtf8(payload);
-    } catch (_) {
-      throw new Error('Recovery code is truncated or unreadable');
-    }
-
-    const actualChecksum = fnv1aHex(json);
-    if (actualChecksum !== expectedChecksum) {
-      throw new Error('Checksum mismatch — recovery code was cut off');
-    }
-
-    let parsed;
-    try {
-      parsed = JSON.parse(json);
-    } catch (_) {
-      throw new Error('Recovery payload JSON is invalid');
-    }
-
-    if (!isValidStateObject(parsed)) {
-      throw new Error('Recovery payload does not match IronPulse schema');
-    }
-
-    parsed.liveSession = null;
-    return parsed;
-  },
-
+  // Accepts the export envelope (older files with a checksum field still import)
+  // or a bare state object.
   parseImportedJSON(rawText) {
     let parsed;
     try {
@@ -571,48 +414,11 @@ export const backupTools = {
       throw new Error('Selected file is not valid JSON');
     }
 
-    if (parsed && parsed.app === 'IronPulse' && isValidStateObject(parsed.state)) {
-      if (parsed.checksum) {
-        const computed = fnv1aHex(JSON.stringify(parsed.state));
-        if (computed !== parsed.checksum) {
-          throw new Error('Backup file checksum failed verification');
-        }
-      }
-      parsed.state.liveSession = null;
-      return parsed.state;
+    const state = parsed && parsed.app === 'IronPulse' ? parsed.state : parsed;
+    if (!isValidStateObject(state)) {
+      throw new Error('Unrecognized IronPulse backup format');
     }
-
-    if (isValidStateObject(parsed)) {
-      parsed.liveSession = null;
-      return parsed;
-    }
-
-    throw new Error('Unrecognized IronPulse backup format');
-  },
-
-  async copyText(text) {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch (_) {}
-    }
-
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.top = '-9999px';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-    ta.setSelectionRange(0, text.length);
-    const ok = document.execCommand('copy');
-    document.body.removeChild(ta);
-    if (!ok) {
-      throw new Error('Clipboard copy failed');
-    }
-    return true;
+    state.liveSession = null;
+    return state;
   }
 };

@@ -9,24 +9,18 @@ import {
   toRaw
 } from 'vue';
 
-import {
-  PROGRAM_SESSIONS,
-  EXERCISE_LIBRARY,
-  BODY_REGIONS,
-  EQUIPMENT_RULES,
-  LEG_PRESS_PLATES
-} from './workouts.js';
+import { PROGRAM_SESSIONS, BODY_REGIONS, LEG_PRESS_PLATES } from './workouts.js';
 
 import {
-  storageEngine,
-  audioEngine,
-  wakeLockManager,
-  backupTools,
-  isStandalonePWA
-} from './engine.js';
+  STALE_GUARD_MS,
+  calendarDaysBetween,
+  computeGapAnalysis,
+  compileSessionPlan,
+  buildExerciseMemory,
+  summariseSession
+} from './logic.js';
 
-const KG_TO_LB = 2.20462262;
-const STALE_GUARD_MS = 72 * 60 * 60 * 1000;
+import { storage, audioEngine, wakeLockManager, backupTools, isStandalonePWA } from './engine.js';
 
 function createDefaultState() {
   return {
@@ -48,6 +42,7 @@ function createDefaultState() {
     settings: {
       unit: 'kg', // 'kg' | 'lb'
       audioMode: 'chimes', // 'chimes' | 'coach' | 'silent'
+      ringInSilent: false,
       voiceRate: 1.0,
       sledWeightKg: 45,
       sledWeightLb: 100
@@ -63,21 +58,8 @@ function clonePlain(obj) {
   return JSON.parse(JSON.stringify(toRaw(obj)));
 }
 
-function startOfLocalDay(timestamp) {
-  const d = new Date(timestamp);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
-function calendarDaysBetween(earlierTs, laterTs) {
-  if (!earlierTs) return null;
-  const diffMs = startOfLocalDay(laterTs) - startOfLocalDay(earlierTs);
-  return Math.max(0, Math.round(diffMs / 86400000));
-}
-
-function snapToStep(value, step) {
-  if (!step || step <= 0) return Math.round(value);
-  const snapped = Math.round(value / step) * step;
-  return Number(Math.max(0, snapped).toFixed(2));
+function floorToHour(ts) {
+  return ts - (ts % 3600000);
 }
 
 function formatClock(totalSeconds) {
@@ -92,28 +74,41 @@ function formatDurationCompact(totalSeconds) {
   return `${mins} min`;
 }
 
+function formatHistoryExercises(entry) {
+  if (!Array.isArray(entry.exercises)) return '';
+  return entry.exercises
+    .map((ex) => {
+      if (ex.minutes) return `${ex.name} ${ex.minutes}m`;
+      return ex.weight > 0 ? `${ex.name} ${ex.weight}${ex.unit} ×${ex.sets}` : `${ex.name} ×${ex.sets}`;
+    })
+    .join(' · ');
+}
+
 const App = {
-  setup() {
+  props: {
+    saved: { type: Object, default: null }
+  },
+
+  setup(props) {
     const state = reactive(createDefaultState());
-    const isHydrated = ref(false);
     const storagePersisted = ref(false);
     const standalone = ref(isStandalonePWA());
 
-    // Navigation & overlays
-    const screen = ref('deck'); // 'deck' | 'session' | 'receipt'
+    // Overlays & ephemeral UI state
     const activeSheet = ref(null); // null | 'queue' | 'settings' | 'bodyguard' | 'cues' | 'history'
     const previewOffset = ref(0);
     const skippedRecoveryFromIndex = ref(null);
-
-    // Ephemeral UI state
-    const nowTick = ref(Date.now());
     const showElapsedClock = ref(false);
-    const awaitingFeelPrompt = ref(false);
     const lastReceipt = ref(null);
-    const recoveryInput = ref('');
     const toast = ref(null);
 
-    let tickIntervalId = null;
+    // Timer clock: only advanced while a session timer exists (see heartbeat below).
+    const nowTick = ref(Date.now());
+    // Coarse clock for the deck (gap + stale-guard checks): changes at most once an hour.
+    const hourClock = ref(floorToHour(Date.now()));
+
+    let heartbeatId = null;
+    let hourClockId = null;
     let toastTimeoutId = null;
     let saveDebounceId = null;
 
@@ -125,18 +120,47 @@ const App = {
       }, durationMs);
     }
 
-    function scheduleSave(immediate = false) {
-      if (!isHydrated.value) return;
+    function saveNow() {
+      if (saveDebounceId) {
+        clearTimeout(saveDebounceId);
+        saveDebounceId = null;
+      }
       state.updatedAt = Date.now();
-      if (saveDebounceId) clearTimeout(saveDebounceId);
+      storage.save(clonePlain(state));
+    }
+
+    function scheduleSave(immediate = false) {
       if (immediate) {
-        storageEngine.saveState(clonePlain(state));
+        saveNow();
         return;
       }
-      saveDebounceId = setTimeout(() => {
-        storageEngine.saveState(clonePlain(state));
-      }, 120);
+      if (saveDebounceId) clearTimeout(saveDebounceId);
+      saveDebounceId = setTimeout(saveNow, 120);
     }
+
+    function hydrateIntoReactiveState(loaded) {
+      const defaults = createDefaultState();
+      Object.assign(state, defaults, loaded, {
+        bodyGuards: { ...defaults.bodyGuards, ...(loaded.bodyGuards || {}) },
+        settings: { ...defaults.settings, ...(loaded.settings || {}) },
+        exerciseMemory: { ...(loaded.exerciseMemory || {}) },
+        history: Array.isArray(loaded.history) ? loaded.history : []
+      });
+      if (state.liveSession && !Array.isArray(state.liveSession.items)) {
+        state.liveSession = null;
+      }
+      audioEngine.setMode(state.settings.audioMode);
+      audioEngine.setVoiceRate(state.settings.voiceRate);
+      audioEngine.setRingInSilent(state.settings.ringInSilent);
+    }
+
+    // Hydrate synchronously before the first render (no flash of default state).
+    if (props.saved) hydrateIntoReactiveState(props.saved);
+
+    // Screen is derived from data, so it can never point at a session that no longer exists.
+    const screen = computed(() =>
+      state.liveSession ? 'session' : lastReceipt.value ? 'receipt' : 'deck'
+    );
 
     // --- BODY GUARD HELPERS ---
     const activeGuardIds = computed(() =>
@@ -148,7 +172,7 @@ const App = {
     );
 
     const staleGuardIds = computed(() => {
-      const now = nowTick.value;
+      const now = hourClock.value;
       return BODY_REGIONS.filter((r) => {
         const ts = state.bodyGuards[r.id];
         return ts && now - ts >= STALE_GUARD_MS;
@@ -182,91 +206,9 @@ const App = {
     }
 
     // --- GAP-AWARENESS INTELLIGENCE ---
-    const gapAnalysis = computed(() => {
-      const daysOff = calendarDaysBetween(state.lastCompletedAt, nowTick.value);
-
-      if (daysOff === null) {
-        return {
-          status: 'fresh',
-          daysOff: 0,
-          badge: 'Cycle 1 · Ready',
-          headline: 'Calibrated & Ready',
-          detail: 'Weights adapt after every session. Pick today’s readiness below.',
-          loadFactor: 1.0,
-          setDelta: 0,
-          suppressOverload: false,
-          recommendResetToFirst: false
-        };
-      }
-
-      if (daysOff === 0) {
-        return {
-          status: 'trained-today',
-          daysOff: 0,
-          badge: 'Logged Today',
-          headline: 'Session Complete Today',
-          detail: 'Next session is queued below whenever you return.',
-          loadFactor: 1.0,
-          setDelta: 0,
-          suppressOverload: false,
-          recommendResetToFirst: false
-        };
-      }
-
-      if (daysOff <= 2) {
-        return {
-          status: 'in-rhythm',
-          daysOff,
-          badge: `In Rhythm · ${daysOff}d rest`,
-          headline: 'Optimal Recovery Window',
-          detail: 'Tendons and CNS are primed for progressive overload.',
-          loadFactor: 1.0,
-          setDelta: 0,
-          suppressOverload: false,
-          recommendResetToFirst: false
-        };
-      }
-
-      if (daysOff <= 5) {
-        return {
-          status: 'busy-week',
-          daysOff,
-          badge: `${daysOff}d Gap · Steady Hold`,
-          headline: `${daysOff} Days Since Last Session`,
-          detail: 'Weights held steady today so you step straight back into groove.',
-          loadFactor: 1.0,
-          setDelta: 0,
-          suppressOverload: true,
-          recommendResetToFirst: false
-        };
-      }
-
-      if (daysOff <= 13) {
-        return {
-          status: 'rust-shake',
-          daysOff,
-          badge: `${daysOff}d Off · Smart Re-Entry`,
-          headline: 'Smart Re-Entry Protection',
-          detail: 'Trimmed 1 set per lift and dialed loads to 92.5% to prevent heavy soreness.',
-          loadFactor: 0.925,
-          setDelta: -1,
-          suppressOverload: true,
-          recommendResetToFirst: false
-        };
-      }
-
-      return {
-        status: 'ramp-back',
-        daysOff,
-        badge: `${daysOff}d Off · Ramp-Back`,
-        headline: 'Tendon Ramp-Back Active',
-        detail: 'Loads dialed to 90% with reduced volume to rebuild tissue tolerance safely.',
-        loadFactor: 0.9,
-        setDelta: -1,
-        suppressOverload: true,
-        recommendResetToFirst: state.currentSessionIndex !== 0
-      };
-    });
+    const gapAnalysis = computed(() =>
+      computeGapAnalysis(state.lastCompletedAt, hourClock.value, state.currentSessionIndex)
+    );
 
     function applySmartRecoverySkipIfNeeded() {
       const daysOff = calendarDaysBetween(state.lastCompletedAt, Date.now());
@@ -296,252 +238,22 @@ const App = {
       showToast('Queued Session 1 Full-Body Primer', 'emerald');
     }
 
-    // --- WEIGHT & EQUIPMENT RESOLUTION ---
-    function resolveExerciseWeight(exerciseId, readinessMode, gap) {
-      const ex = EXERCISE_LIBRARY[exerciseId];
-      if (!ex) return { weight: 0, step: 0, weighted: false, badge: null };
-
-      const rule = EQUIPMENT_RULES[ex.equipment] || { stepKg: 0, stepLb: 0, weighted: false };
-      if (!rule.weighted) {
-        return { weight: 0, step: 0, weighted: false, badge: null };
-      }
-
-      const unit = state.settings.unit;
-      const step = unit === 'kg' ? rule.stepKg : rule.stepLb;
-      const memory = state.exerciseMemory[exerciseId];
-
-      let base = 0;
-      if (memory) {
-        base =
-          unit === 'kg'
-            ? memory.weightKg
-            : memory.weightLb ?? snapToStep(memory.weightKg * KG_TO_LB, step);
-      } else if (ex.defaultKg > 0) {
-        base = unit === 'kg' ? ex.defaultKg : snapToStep(ex.defaultKg * KG_TO_LB, step);
-      }
-
-      if (base <= 0) {
-        return { weight: 0, step, weighted: true, badge: 'Set starting load' };
-      }
-
-      let target = base;
-      let badge = memory ? `Last: ${base}${unit}` : `Suggested: ${base}${unit}`;
-
-      const readinessFactor = readinessMode === 'low' ? 0.92 : 1.0;
-      const combinedFactor = Math.min(readinessFactor, gap.loadFactor);
-
-      if (combinedFactor < 1.0) {
-        target = snapToStep(base * combinedFactor, step);
-        if (target <= 0 && base > 0) target = step;
-        const pct = Math.round((1 - combinedFactor) * 100);
-        badge = `-${pct}% Deload`;
-      } else if (memory && !gap.suppressOverload) {
-        if (
-          readinessMode === 'charged' &&
-          (memory.lastFeel === 'easy' || memory.lastFeel === 'solid')
-        ) {
-          target = Number((base + step).toFixed(2));
-          badge = `+${step}${unit} Overload`;
-        } else if (readinessMode === 'steady' && memory.lastFeel === 'easy') {
-          target = Number((base + step).toFixed(2));
-          badge = `+${step}${unit} (Easy last time)`;
-        }
-      }
-
-      return { weight: target, step, weighted: true, badge };
-    }
-
-    // --- BODY GUARD SAFE SWAP RESOLVER ---
-    function resolveSafeExercise(baseExerciseId, usedIdsInSession) {
-      const guards = activeGuardIds.value;
-      const original = EXERCISE_LIBRARY[baseExerciseId];
-      if (!original || guards.length === 0 || !original.swaps) {
-        return { exercise: original, swappedFor: null };
-      }
-
-      const triggeredRegion = guards.find((g) => Boolean(original.swaps[g]));
-      if (!triggeredRegion) {
-        return { exercise: original, swappedFor: null };
-      }
-
-      const rawCandidates = original.swaps[triggeredRegion];
-      const candidates = Array.isArray(rawCandidates) ? rawCandidates : [rawCandidates];
-
-      const isConflictFree = (candId) => {
-        const cand = EXERCISE_LIBRARY[candId];
-        if (!cand) return false;
-        if (!cand.swaps) return true;
-        return !guards.some((g) => Boolean(cand.swaps[g]));
-      };
-
-      let chosenId =
-        candidates.find((id) => isConflictFree(id) && !usedIdsInSession.has(id)) ||
-        candidates.find((id) => isConflictFree(id)) ||
-        candidates[0];
-
-      const replacement = EXERCISE_LIBRARY[chosenId] || original;
-      const regionMeta = BODY_REGIONS.find((r) => r.id === triggeredRegion);
-      return {
-        exercise: replacement,
-        swappedFor: replacement.id !== original.id ? regionMeta?.shortLabel || triggeredRegion : null
-      };
-    }
-
     // --- AUTOREGULATED SESSION COMPILER ---
     const viewedSessionIndex = computed(() => {
       const len = PROGRAM_SESSIONS.length;
       return (((state.currentSessionIndex + previewOffset.value) % len) + len) % len;
     });
 
-    const viewedRawSession = computed(() => PROGRAM_SESSIONS[viewedSessionIndex.value]);
-
-    function compileSessionPlan(rawSession) {
-      const readinessMode = state.readiness;
-      const express = state.expressMode;
-      const gap = gapAnalysis.value;
-      const usedIds = new Set();
-      let trimmedAccessories = 0;
-
-      const sourceItems = rawSession.items.filter((item) => {
-        if (express && rawSession.items.length >= 5 && item.priority === 'accessory') {
-          trimmedAccessories++;
-          return false;
-        }
-        return true;
-      });
-
-      const compiledItems = sourceItems.map((item, idx) => {
-        const { exercise, swappedFor } = resolveSafeExercise(item.exerciseId, usedIds);
-        usedIds.add(exercise.id);
-
-        const basePrescription = swappedFor
-          ? { ...item, ...(exercise.defaultPrescription || {}) }
-          : { ...item };
-
-        let effectiveMode = exercise.mode;
-        let sets = basePrescription.sets || 1;
-        let reps = basePrescription.reps || '';
-        let restSec = basePrescription.restSec || 60;
-        let holdSec = basePrescription.holdSec || exercise.holdSec || 0;
-        let durationSec = basePrescription.durationSec || 600;
-        let rounds = basePrescription.rounds || 5;
-        let workSec = basePrescription.workSec || 60;
-        let intervalRestSec = basePrescription.restSec || 120;
-        let workLabel = basePrescription.workLabel || 'High Effort';
-        let restLabel = basePrescription.restLabel || 'Moderate Pace';
-        let adaptationNote = swappedFor ? `${swappedFor} Guard Swap` : null;
-
-        if (effectiveMode === 'strength') {
-          if (readinessMode === 'low') {
-            sets = Math.min(sets, 2);
-          } else if (gap.setDelta < 0) {
-            sets = Math.max(2, sets + gap.setDelta);
-          } else if (
-            readinessMode === 'charged' &&
-            gap.daysOff <= 2 &&
-            !express &&
-            item.canAddChargedSet
-          ) {
-            sets = sets + 1;
-            adaptationNote = adaptationNote || '+1 Top Set';
-          }
-
-          if (express) {
-            restSec = Math.max(40, restSec - 15);
-          } else if (readinessMode === 'charged' && item.priority === 'primary') {
-            restSec = restSec + 15;
-          }
-        } else if (effectiveMode === 'intervals') {
-          const rawTotalSec = rounds * (workSec + intervalRestSec);
-          if (readinessMode === 'low') {
-            effectiveMode = 'steady';
-            durationSec = Math.max(360, Math.round((rawTotalSec * 0.65) / 60) * 60);
-            adaptationNote = 'Low Tank · Smooth Zone 2';
-          } else {
-            if (express) {
-              rounds = Math.max(3, rounds - 1);
-            } else if (readinessMode === 'charged' && gap.daysOff <= 2) {
-              rounds = rounds + 1;
-              adaptationNote = adaptationNote || '+1 Sprint Round';
-            }
-          }
-        } else if (effectiveMode === 'steady') {
-          if (item.priority === 'warmup') {
-            if (express) durationSec = Math.min(durationSec, 240);
-            else if (readinessMode === 'low') durationSec = Math.min(durationSec, 300);
-          } else {
-            if (express) {
-              durationSec = Math.max(600, Math.round((durationSec * 0.65) / 300) * 300);
-            } else if (readinessMode === 'low') {
-              durationSec = Math.max(600, Math.round((durationSec * 0.75) / 300) * 300);
-            }
-          }
-        }
-
-        const weightInfo = resolveExerciseWeight(exercise.id, readinessMode, gap);
-
-        let estSeconds = 0;
-        if (effectiveMode === 'strength') {
-          const workPerSet = holdSec > 0 ? holdSec + 8 : 42;
-          estSeconds = sets * workPerSet + Math.max(0, sets - 1) * restSec + 35;
-        } else if (effectiveMode === 'intervals') {
-          estSeconds = rounds * (workSec + intervalRestSec) + 20;
-        } else {
-          estSeconds = durationSec;
-        }
-
-        return {
-          slotIndex: idx,
-          originalExerciseId: item.exerciseId,
-          exerciseId: exercise.id,
-          name: exercise.name,
-          category: exercise.category,
-          equipment: exercise.equipment,
-          equipmentLabel: EQUIPMENT_RULES[exercise.equipment]?.label || '',
-          mode: effectiveMode,
-          priority: item.priority,
-          sets,
-          reps,
-          restSec,
-          holdSec,
-          durationSec,
-          rounds,
-          workSec,
-          intervalRestSec,
-          workLabel,
-          restLabel,
-          targetWeight: weightInfo.weight,
-          weightStep: weightInfo.step,
-          weighted: weightInfo.weighted,
-          weightBadge: weightInfo.badge,
-          adaptationNote,
-          swappedFor,
-          cues: exercise.cues,
-          voiceCue: exercise.voiceCue,
-          estSeconds
-        };
-      });
-
-      const totalEstSeconds = compiledItems.reduce((acc, it) => acc + it.estSeconds, 0);
-
-      return {
-        sessionId: rawSession.id,
-        sessionNumber: rawSession.number,
-        sessionIndex: PROGRAM_SESSIONS.findIndex((s) => s.id === rawSession.id),
-        week: rawSession.week,
-        title: rawSession.title,
-        subtitle: rawSession.subtitle,
-        focus: rawSession.focus,
-        closerVoice: rawSession.closerVoice,
-        readiness: readinessMode,
-        expressMode: express,
-        trimmedAccessories,
-        estMinutes: Math.max(8, Math.round(totalEstSeconds / 60)),
-        items: compiledItems
-      };
-    }
-
-    const compiledPreview = computed(() => compileSessionPlan(viewedRawSession.value));
+    const compiledPreview = computed(() =>
+      compileSessionPlan(PROGRAM_SESSIONS[viewedSessionIndex.value], {
+        readiness: state.readiness,
+        express: state.expressMode,
+        gap: gapAnalysis.value,
+        guards: activeGuardIds.value,
+        unit: state.settings.unit,
+        exerciseMemory: state.exerciseMemory
+      })
+    );
 
     function cyclePreviewSession(delta) {
       audioEngine.unlock();
@@ -578,6 +290,14 @@ const App = {
       return sess.items[sess.activeIndex] || null;
     });
 
+    // Derived from saved data, so it survives reloads, parking and queue jumps.
+    const awaitingFeelPrompt = computed(() => {
+      const it = currentItem.value;
+      return Boolean(
+        it && it.mode === 'strength' && it.weighted && it.completedSets.length >= it.sets
+      );
+    });
+
     const upNextItem = computed(() => {
       const sess = state.liveSession;
       if (!sess) return null;
@@ -594,7 +314,6 @@ const App = {
       return Math.round((done / sess.items.length) * 100);
     });
 
-    // Timer reactive computations driven by nowTick
     const activeTimerRemainingSec = computed(() => {
       const timer = state.liveSession?.timer;
       if (!timer) return 0;
@@ -628,9 +347,7 @@ const App = {
     // Ambient OLED color state
     const ambientTone = computed(() => {
       if (screen.value !== 'session' || !state.liveSession) {
-        if (state.readiness === 'charged') return 'emerald';
-        if (state.readiness === 'low') return 'ice';
-        return 'emerald';
+        return state.readiness === 'low' ? 'ice' : 'emerald';
       }
       const timer = state.liveSession.timer;
       const item = currentItem.value;
@@ -681,11 +398,16 @@ const App = {
       if (previewOffset.value !== 0) {
         selectPreviewAsCurrent();
       }
-      skippedRecoveryFromIndex.value = null;
 
       const plan = compiledPreview.value;
-      const unit = state.settings.unit;
+      if (plan.items.length === 0) {
+        showToast('No safe exercises with the active guards', 'amber');
+        return;
+      }
+      skippedRecoveryFromIndex.value = null;
+      lastReceipt.value = null;
 
+      const unit = state.settings.unit;
       const liveItems = plan.items.map((it, index) => ({
         ...it,
         status: index === 0 ? 'active' : 'pending',
@@ -707,21 +429,16 @@ const App = {
         closerVoice: plan.closerVoice,
         readiness: plan.readiness,
         expressMode: plan.expressMode,
+        unit,
         activeIndex: 0,
         items: liveItems,
         timer: null
       };
 
-      awaitingFeelPrompt.value = false;
       showElapsedClock.value = false;
-      screen.value = 'session';
-      wakeLockManager.acquire();
 
       audioEngine.playCue('start');
-      const first = liveItems[0];
-      if (first) {
-        audioEngine.speak(first.voiceCue, true);
-      }
+      audioEngine.speak(liveItems[0].voiceCue, true);
 
       scheduleSave(true);
     }
@@ -732,38 +449,8 @@ const App = {
       audioEngine.unlock();
       audioEngine.playCue('tap');
       const step = item.weightStep || (state.settings.unit === 'kg' ? 2.5 : 5);
-      const next = Math.max(0, Number((item.workingWeight + deltaSteps * step).toFixed(2)));
-      item.workingWeight = next;
+      item.workingWeight = Math.max(0, Number((item.workingWeight + deltaSteps * step).toFixed(2)));
       scheduleSave(false);
-    }
-
-    function persistWeightMemory(item, feelRating = null) {
-      if (!item) return;
-      const prev = state.exerciseMemory[item.exerciseId] || {};
-      const unit = state.settings.unit;
-      let weightKg = prev.weightKg || 0;
-      let weightLb = prev.weightLb || 0;
-
-      if (item.weighted && item.workingWeight > 0) {
-        if (unit === 'kg') {
-          weightKg = item.workingWeight;
-          const lbStep = EQUIPMENT_RULES[item.equipment]?.stepLb || 5;
-          weightLb = snapToStep(item.workingWeight * KG_TO_LB, lbStep);
-        } else {
-          weightLb = item.workingWeight;
-          const kgStep = EQUIPMENT_RULES[item.equipment]?.stepKg || 2.5;
-          weightKg = snapToStep(item.workingWeight / KG_TO_LB, kgStep);
-        }
-      }
-
-      state.exerciseMemory[item.exerciseId] = {
-        weightKg,
-        weightLb,
-        lastUnit: unit,
-        lastFeel: feelRating || prev.lastFeel || 'solid',
-        lastReps: item.reps || prev.lastReps || null,
-        updatedAt: Date.now()
-      };
     }
 
     // --- STRENGTH & ISOMETRIC HOLD FLOW ---
@@ -793,6 +480,8 @@ const App = {
       const sess = state.liveSession;
       const item = currentItem.value;
       if (!sess || !item) return;
+      // All sets already logged (e.g. after a reload): never record a duplicate set.
+      if (item.completedSets.length >= item.sets) return;
 
       audioEngine.unlock();
       sess.timer = null;
@@ -800,12 +489,10 @@ const App = {
       item.completedSets.push({
         setNumber: item.currentSet,
         weight: item.workingWeight,
-        unit: state.settings.unit,
+        unit: item.unit,
         reps: item.reps,
         completedAt: Date.now()
       });
-
-      persistWeightMemory(item, item.feel);
 
       if (item.currentSet < item.sets) {
         audioEngine.playCue('rest');
@@ -824,7 +511,7 @@ const App = {
       } else {
         audioEngine.playCue('start');
         if (item.weighted) {
-          awaitingFeelPrompt.value = true;
+          // awaitingFeelPrompt is now true (derived from completedSets).
           scheduleSave(true);
         } else {
           finalizeCurrentItem('solid');
@@ -833,11 +520,9 @@ const App = {
     }
 
     function submitExerciseFeel(feel) {
-      const item = currentItem.value;
-      if (!item) return;
+      if (!awaitingFeelPrompt.value) return;
       audioEngine.unlock();
       audioEngine.playCue('tap');
-      awaitingFeelPrompt.value = false;
       finalizeCurrentItem(feel);
     }
 
@@ -967,9 +652,10 @@ const App = {
 
       item.feel = feelRating;
       item.status = 'completed';
-      persistWeightMemory(item, feelRating);
+      // Weight memory is written exactly once per exercise, here.
+      const nextMemory = buildExerciseMemory(state.exerciseMemory[item.exerciseId], item, feelRating);
+      if (nextMemory) state.exerciseMemory[item.exerciseId] = nextMemory;
       sess.timer = null;
-      awaitingFeelPrompt.value = false;
 
       const nextIdx = findNextRunnableIndex(sess);
       if (nextIdx !== -1) {
@@ -1010,7 +696,6 @@ const App = {
       audioEngine.unlock();
       audioEngine.playCue('tap');
       sess.timer = null;
-      awaitingFeelPrompt.value = false;
       item.status = 'parked';
 
       sess.activeIndex = candidateIdx;
@@ -1035,11 +720,10 @@ const App = {
 
       const current = sess.items[sess.activeIndex];
       if (current && current.status === 'active') {
-        current.status = current.completedSets.length > 0 ? 'parked' : 'parked';
+        current.status = 'parked';
       }
 
       sess.timer = null;
-      awaitingFeelPrompt.value = false;
       sess.activeIndex = targetIndex;
       target.status = 'active';
       activeSheet.value = null;
@@ -1054,29 +738,11 @@ const App = {
       if (!sess) return;
 
       const finishedAt = Date.now();
-      const durationMin = Math.max(1, Math.round((finishedAt - sess.startedAt) / 60000));
-      const unit = state.settings.unit;
-
-      let totalSets = 0;
-      let totalVolume = 0;
-
-      sess.items.forEach((it) => {
-        if (it.completedSets.length > 0) {
-          totalSets += it.completedSets.length;
-          it.completedSets.forEach((s) => {
-            const parsedReps = parseInt(String(s.reps), 10) || 10;
-            if (s.weight > 0) {
-              const multiplier = it.equipment === 'dumbbell' ? 2 : 1;
-              totalVolume += s.weight * multiplier * parsedReps;
-            }
-          });
-        } else if (it.status === 'completed') {
-          totalSets += 1;
-        }
-      });
+      const { durationMin, totalSets, totalVolume, exercises } = summariseSession(sess, finishedAt);
 
       state.totalCompletedSessions += 1;
       state.lastCompletedAt = finishedAt;
+      hourClock.value = floorToHour(finishedAt);
 
       const nextIndex = (sess.sessionIndex + 1) % PROGRAM_SESSIONS.length;
       if (nextIndex === 0) {
@@ -1084,6 +750,8 @@ const App = {
       }
       state.currentSessionIndex = nextIndex;
       previewOffset.value = 0;
+      // Readiness is a same-day input: the next session starts from Steady again.
+      state.readiness = 'steady';
 
       const summary = {
         id: `${sess.sessionId}_${finishedAt}`,
@@ -1093,25 +761,22 @@ const App = {
         expressMode: sess.expressMode,
         durationMin,
         totalSets,
-        totalVolume: Math.round(totalVolume),
-        unit,
+        totalVolume,
+        unit: sess.unit || state.settings.unit,
         completedAt: finishedAt,
         cycleCount: state.cycleCount,
+        exercises,
         promptBackup: state.totalCompletedSessions - state.lastBackupSessionCount >= 5
       };
 
+      // Full history is kept (~400 bytes per session).
       state.history.unshift(summary);
-      if (state.history.length > 60) {
-        state.history.length = 60;
-      }
 
       lastReceipt.value = summary;
       state.liveSession = null;
-      screen.value = 'receipt';
 
       audioEngine.playCue('complete');
       audioEngine.speak(sess.closerVoice || 'Session complete', true);
-      wakeLockManager.release();
       scheduleSave(true);
     }
 
@@ -1119,10 +784,7 @@ const App = {
       audioEngine.unlock();
       audioEngine.stopAll();
       state.liveSession = null;
-      awaitingFeelPrompt.value = false;
       activeSheet.value = null;
-      screen.value = 'deck';
-      wakeLockManager.release();
       scheduleSave(true);
       showToast('Session exited — progress saved up to last set', 'neutral');
     }
@@ -1131,10 +793,9 @@ const App = {
       audioEngine.unlock();
       audioEngine.playCue('tap');
       lastReceipt.value = null;
-      screen.value = 'deck';
     }
 
-    // --- DRIFT-FREE MASTER HEARTBEAT (200ms) ---
+    // --- DRIFT-FREE TIMER HEARTBEAT (200ms, only while a timer exists) ---
     function processTimerTick(now) {
       nowTick.value = now;
       const sess = state.liveSession;
@@ -1243,7 +904,38 @@ const App = {
       scheduleSave(true);
     }
 
-    // --- SETTINGS & 3-LAYER BACKUP ACTIONS ---
+    function startHeartbeat() {
+      if (heartbeatId) return;
+      nowTick.value = Date.now();
+      heartbeatId = setInterval(() => processTimerTick(Date.now()), 200);
+    }
+
+    function stopHeartbeat() {
+      if (heartbeatId) clearInterval(heartbeatId);
+      heartbeatId = null;
+    }
+
+    watch(
+      () => Boolean(state.liveSession?.timer),
+      (running) => (running ? startHeartbeat() : stopHeartbeat()),
+      { immediate: true }
+    );
+
+    // Wake lock follows the live session however it starts or ends (finish, exit, restore).
+    watch(
+      () => Boolean(state.liveSession),
+      (live) => {
+        if (live) {
+          wakeLockManager.acquire();
+        } else {
+          wakeLockManager.release();
+          activeSheet.value = null;
+        }
+      },
+      { immediate: true }
+    );
+
+    // --- SETTINGS & BACKUP ACTIONS ---
     function cycleAudioMode() {
       audioEngine.unlock();
       const order = ['chimes', 'coach', 'silent'];
@@ -1260,6 +952,14 @@ const App = {
       state.settings.audioMode = mode;
       audioEngine.setMode(mode);
       if (mode !== 'silent') audioEngine.playCue('tap');
+      scheduleSave(true);
+    }
+
+    function toggleRingInSilent() {
+      state.settings.ringInSilent = !state.settings.ringInSilent;
+      audioEngine.setRingInSilent(state.settings.ringInSilent);
+      audioEngine.unlock();
+      audioEngine.playCue('tap');
       scheduleSave(true);
     }
 
@@ -1289,40 +989,6 @@ const App = {
       }
     }
 
-    async function copyRecoveryCode() {
-      audioEngine.unlock();
-      try {
-        const clean = clonePlain(state);
-        clean.liveSession = null;
-        const code = backupTools.encodeRecoveryCode(clean);
-        await backupTools.copyText(code);
-        state.lastBackupSessionCount = state.totalCompletedSessions;
-        scheduleSave(true);
-        showToast('Recovery code copied — paste in Apple Notes', 'emerald', 3200);
-      } catch (_) {
-        showToast('Could not copy recovery code', 'amber');
-      }
-    }
-
-    function restoreFromRecoveryCode() {
-      audioEngine.unlock();
-      const raw = recoveryInput.value.trim();
-      if (!raw) {
-        showToast('Paste a recovery code first', 'amber');
-        return;
-      }
-      try {
-        const parsed = backupTools.decodeRecoveryCode(raw);
-        hydrateIntoReactiveState(parsed);
-        recoveryInput.value = '';
-        activeSheet.value = null;
-        scheduleSave(true);
-        showToast('Workout history & weights restored', 'emerald');
-      } catch (err) {
-        showToast(err.message || 'Invalid recovery code', 'amber');
-      }
-    }
-
     async function handleBackupFileImport(event) {
       const file = event.target?.files?.[0];
       if (!file) return;
@@ -1340,18 +1006,6 @@ const App = {
       }
     }
 
-    function hydrateIntoReactiveState(loaded) {
-      const defaults = createDefaultState();
-      Object.assign(state, defaults, loaded, {
-        bodyGuards: { ...defaults.bodyGuards, ...(loaded.bodyGuards || {}) },
-        settings: { ...defaults.settings, ...(loaded.settings || {}) },
-        exerciseMemory: { ...(loaded.exerciseMemory || {}) },
-        history: Array.isArray(loaded.history) ? loaded.history : []
-      });
-      audioEngine.setMode(state.settings.audioMode);
-      audioEngine.setVoiceRate(state.settings.voiceRate);
-    }
-
     function dismissStandaloneBanner() {
       state.dismissedInstallHint = true;
       scheduleSave(true);
@@ -1360,12 +1014,10 @@ const App = {
     // --- LIFECYCLE & EMERGENCY FLUSH ---
     function handleVisibilityOrPageHide() {
       if (document.visibilityState === 'hidden') {
-        if (isHydrated.value) {
-          state.updatedAt = Date.now();
-          storageEngine.saveSyncSnapshot(clonePlain(state));
-        }
+        saveNow(); // synchronous localStorage write: completes before suspension
       } else if (document.visibilityState === 'visible') {
         standalone.value = isStandalonePWA();
+        hourClock.value = floorToHour(Date.now());
         processTimerTick(Date.now());
       }
     }
@@ -1379,34 +1031,25 @@ const App = {
     );
 
     onMounted(async () => {
-      const initResult = await storageEngine.init();
-      storagePersisted.value = initResult.persisted;
-
-      const saved = await storageEngine.loadState();
-      if (saved) {
-        hydrateIntoReactiveState(saved);
-      }
-      isHydrated.value = true;
-
-      if (state.liveSession && Array.isArray(state.liveSession.items)) {
-        screen.value = 'session';
-        wakeLockManager.acquire();
+      if (state.liveSession) {
         processTimerTick(Date.now());
       } else {
-        state.liveSession = null;
         applySmartRecoverySkipIfNeeded();
       }
 
-      tickIntervalId = setInterval(() => {
-        processTimerTick(Date.now());
-      }, 200);
+      hourClockId = setInterval(() => {
+        hourClock.value = floorToHour(Date.now()); // only triggers a render when the hour changes
+      }, 60000);
 
       document.addEventListener('visibilitychange', handleVisibilityOrPageHide);
       window.addEventListener('pagehide', handleVisibilityOrPageHide);
+
+      storagePersisted.value = await storage.requestPersistence();
     });
 
     onBeforeUnmount(() => {
-      if (tickIntervalId) clearInterval(tickIntervalId);
+      stopHeartbeat();
+      if (hourClockId) clearInterval(hourClockId);
       if (toastTimeoutId) clearTimeout(toastTimeoutId);
       if (saveDebounceId) clearTimeout(saveDebounceId);
       document.removeEventListener('visibilitychange', handleVisibilityOrPageHide);
@@ -1414,20 +1057,18 @@ const App = {
       wakeLockManager.release();
     });
 
-    const showStandaloneHint = computed(
-      () => isHydrated.value && !standalone.value && !state.dismissedInstallHint
-    );
+    const showStandaloneHint = computed(() => !standalone.value && !state.dismissedInstallHint);
 
     return {
-      // Constants & metadata
+      // Constants & helpers
       BODY_REGIONS,
       PROGRAM_SESSIONS,
       formatClock,
       formatDurationCompact,
+      formatHistoryExercises,
 
       // Reactive state
       state,
-      isHydrated,
       storagePersisted,
       standalone,
       showStandaloneHint,
@@ -1438,7 +1079,6 @@ const App = {
       showElapsedClock,
       awaitingFeelPrompt,
       lastReceipt,
-      recoveryInput,
       toast,
 
       // Computed intelligence & active session views
@@ -1461,7 +1101,6 @@ const App = {
       setReadiness,
       toggleExpressMode,
       cyclePreviewSession,
-      selectPreviewAsCurrent,
       undoRecoverySkip,
       resetToPrimerSession,
       toggleBodyGuard,
@@ -1490,13 +1129,22 @@ const App = {
       // Settings & backup actions
       cycleAudioMode,
       setAudioMode,
+      toggleRingInSilent,
       setUnit,
       triggerICloudFileBackup,
-      copyRecoveryCode,
-      restoreFromRecoveryCode,
       handleBackupFileImport
     };
   }
 };
 
-createApp(App).mount('#app');
+async function bootstrap() {
+  let saved = storage.load();
+  if (!saved) {
+    // One-time read of the previous IndexedDB copy (pre single-store builds).
+    saved = await storage.loadLegacyIndexedDB();
+    if (saved) storage.save(saved);
+  }
+  createApp(App, { saved }).mount('#app');
+}
+
+bootstrap();

@@ -1,39 +1,31 @@
-const CACHE_VERSION = 'ironpulse-v1.0.0';
-const STATIC_CACHE = `${CACHE_VERSION}-static`;
-const VENDOR_CACHE = `${CACHE_VERSION}-vendor`;
+// Offline-first, atomic app shell.
+// BUMP CACHE_VERSION ON EVERY DEPLOY: the new worker downloads the complete file
+// set into a fresh cache, takes over, and the next launch runs only the new files.
+const CACHE_VERSION = 'ironpulse-2026-12-08.1';
 
-const CORE_ASSETS = [
+const ASSETS = [
   './',
   './index.html',
   './style.css',
   './app.js',
-  './workouts.js',
+  './logic.js',
   './engine.js',
+  './workouts.js',
+  './vendor/vue.esm-browser.prod.js',
+  './manifest.json',
   './icon.svg',
-  './manifest.json'
-];
-
-const VENDOR_ASSETS = [
-  'https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js'
+  './icon-192.png',
+  './icon-512.png',
+  './apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    Promise.all([
-      caches.open(STATIC_CACHE).then((cache) => cache.addAll(CORE_ASSETS)),
-      caches.open(VENDOR_CACHE).then(async (cache) => {
-        for (const url of VENDOR_ASSETS) {
-          try {
-            const resp = await fetch(url, { cache: 'no-cache' });
-            if (resp && resp.ok) {
-              await cache.put(url, resp);
-            }
-          } catch (_) {
-            // If offline during first install, it will be cached on next successful online load
-          }
-        }
-      })
-    ]).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_VERSION)
+      // cache: 'reload' bypasses the HTTP cache so a deploy never precaches stale files.
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -41,13 +33,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key !== STATIC_CACHE && key !== VENDOR_CACHE)
-            .map((key) => caches.delete(key))
-        )
-      )
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -55,59 +41,15 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
+  if (new URL(request.url).origin !== self.location.origin) return;
 
-  const url = new URL(request.url);
-
-  // Navigation requests: serve cached index.html fallback when offline
+  // Cache-first: instant launch on weak gym signal, and never a mix of old and new files.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((networkResp) => {
-          if (networkResp && networkResp.ok) {
-            const copy = networkResp.clone();
-            caches.open(STATIC_CACHE).then((c) => c.put('./index.html', copy));
-          }
-          return networkResp;
-        })
-        .catch(() => caches.match('./index.html'))
+      caches.match('./index.html').then((cached) => cached || fetch(request))
     );
     return;
   }
 
-  // Same-origin core assets: stale-while-revalidate
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
-          .then((resp) => {
-            if (resp && resp.ok) {
-              const copy = resp.clone();
-              caches.open(STATIC_CACHE).then((c) => c.put(request, copy));
-            }
-            return resp;
-          })
-          .catch(() => cached);
-
-        return cached || networkFetch;
-      })
-    );
-    return;
-  }
-
-  // Pinned Vue 3 ESM runtime: cache-first with network fallback
-  if (VENDOR_ASSETS.includes(request.url)) {
-    event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((resp) => {
-            if (resp && resp.ok) {
-              const copy = resp.clone();
-              caches.open(VENDOR_CACHE).then((c) => c.put(request, copy));
-            }
-            return resp;
-          })
-      )
-    );
-  }
+  event.respondWith(caches.match(request).then((cached) => cached || fetch(request)));
 });
