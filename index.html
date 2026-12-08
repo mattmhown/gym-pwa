@@ -13,60 +13,13 @@
 
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="apple-touch-icon" id="apple-touch-icon" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
   <link rel="stylesheet" href="./style.css">
-
-  <!-- Synchronous 180x180 Retina PNG generator for iOS Home Screen icon -->
-  <script>
-    (function () {
-      try {
-        var c = document.createElement('canvas');
-        c.width = 180;
-        c.height = 180;
-        var ctx = c.getContext('2d');
-        if (!ctx) return;
-        ctx.fillStyle = '#09090b';
-        ctx.fillRect(0, 0, 180, 180);
-
-        var grad = ctx.createRadialGradient(90, 36, 10, 90, 90, 110);
-        grad.addColorStop(0, 'rgba(52, 211, 153, 0.24)');
-        grad.addColorStop(1, 'rgba(9, 9, 11, 0)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 180, 180);
-
-        ctx.strokeStyle = '#34d399';
-        ctx.lineWidth = 10;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
-        // Precision barbell / pulse glyph
-        ctx.beginPath();
-        ctx.moveTo(34, 68);
-        ctx.lineTo(34, 112);
-        ctx.moveTo(52, 54);
-        ctx.lineTo(52, 126);
-        ctx.moveTo(52, 90);
-        ctx.lineTo(74, 90);
-        ctx.lineTo(84, 66);
-        ctx.lineTo(96, 114);
-        ctx.lineTo(106, 90);
-        ctx.lineTo(128, 90);
-        ctx.moveTo(128, 54);
-        ctx.lineTo(128, 126);
-        ctx.moveTo(146, 68);
-        ctx.lineTo(146, 112);
-        ctx.stroke();
-
-        var link = document.getElementById('apple-touch-icon');
-        if (link) link.href = c.toDataURL('image/png');
-      } catch (_) {}
-    })();
-  </script>
 
   <script type="importmap">
     {
       "imports": {
-        "vue": "https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js"
+        "vue": "./vendor/vue.esm-browser.prod.js"
       }
     }
   </script>
@@ -137,10 +90,6 @@
       <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
       <polyline points="16 6 12 2 8 6"></polyline>
       <line x1="12" y1="2" x2="12" y2="15"></line>
-    </symbol>
-    <symbol id="icon-copy" viewBox="0 0 24 24">
-      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
     </symbol>
   </svg>
 
@@ -237,6 +186,9 @@
               {{ compiledPreview.subtitle }}
               <template v-if="compiledPreview.trimmedAccessories > 0">
                 · Express (-{{ compiledPreview.trimmedAccessories }} accessory)
+              </template>
+              <template v-if="compiledPreview.droppedSwaps > 0">
+                · {{ compiledPreview.droppedSwaps }} skipped (no safe swap)
               </template>
             </p>
 
@@ -624,7 +576,7 @@
                 {{
                   activeSession.timer
                     ? 'Tap clock to flip Remaining / Elapsed'
-                    : 'Timestamp-locked — safe to lock screen'
+                    : 'Clock stays accurate if locked · chime needs app open'
                 }}
               </button>
             </template>
@@ -857,10 +809,6 @@
               <svg class="icon icon-sm"><use href="#icon-share"></use></svg>
               <span>Backup to iCloud</span>
             </button>
-            <button type="button" class="util-pill" @click="copyRecoveryCode">
-              <svg class="icon icon-sm"><use href="#icon-copy"></use></svg>
-              <span>Copy Recovery Code</span>
-            </button>
           </div>
 
           <button type="button" class="cta-primary" @click="closeReceiptToDeck">
@@ -1026,6 +974,18 @@
                   </button>
                 </div>
 
+                <div v-if="state.settings.audioMode !== 'silent'" class="field-row">
+                  <span>Ring in Silent mode <span class="gap-detail">(pauses music)</span></span>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    :class="{ accent: state.settings.ringInSilent }"
+                    @click="toggleRingInSilent"
+                  >
+                    {{ state.settings.ringInSilent ? 'On' : 'Off' }}
+                  </button>
+                </div>
+
                 <div v-if="state.settings.audioMode === 'coach'" class="field-row">
                   <span>Coach Voice Pace ({{ state.settings.voiceRate.toFixed(1) }}×)</span>
                   <input
@@ -1090,9 +1050,9 @@
               <!-- 3-Layer Data Defense -->
               <div class="settings-group">
                 <div class="field-row">
-                  <span class="settings-label">3-Layer Vault</span>
+                  <span class="settings-label">Data &amp; Backup</span>
                   <span class="micro-badge accent">
-                    {{ storagePersisted ? 'WebKit Locked' : 'Dual-DB Active' }} · {{ state.totalCompletedSessions }} logged
+                    {{ storagePersisted ? 'Persistent' : 'Best-effort' }} · {{ state.totalCompletedSessions }} logged
                   </span>
                 </div>
 
@@ -1100,11 +1060,6 @@
                   <button type="button" class="vault-btn" @click="triggerICloudFileBackup">
                     <svg class="icon icon-sm"><use href="#icon-share"></use></svg>
                     <span>iCloud Backup</span>
-                  </button>
-
-                  <button type="button" class="vault-btn" @click="copyRecoveryCode">
-                    <svg class="icon icon-sm"><use href="#icon-copy"></use></svg>
-                    <span>Copy Code</span>
                   </button>
 
                   <label class="vault-btn">
@@ -1122,21 +1077,6 @@
                   </button>
                 </div>
 
-                <input
-                  v-model="recoveryInput"
-                  type="text"
-                  placeholder="Paste IP1-... recovery code to restore"
-                  class="code-input"
-                >
-                <button
-                  v-if="recoveryInput.trim().length > 0"
-                  type="button"
-                  class="vault-btn"
-                  style="width: 100%"
-                  @click="restoreFromRecoveryCode"
-                >
-                  Restore from Recovery Code
-                </button>
               </div>
 
               <button
@@ -1173,6 +1113,9 @@
                   <div class="preview-sub">
                     <span>{{ new Date(entry.completedAt).toLocaleDateString() }}</span>
                     <span>· {{ entry.durationMin }}m · {{ entry.totalSets }} sets</span>
+                  </div>
+                  <div v-if="entry.exercises && entry.exercises.length" class="gap-detail history-exercises">
+                    {{ formatHistoryExercises(entry) }}
                   </div>
                 </div>
                 <div class="preview-right">

@@ -167,7 +167,7 @@ export const EXERCISE_LIBRARY = {
     cues: [
       'Brisk, nasal-breathing pace—energizing rather than exhausting.',
       'Unclench jaw and lengthen stride gently from the hips.',
-      'Safe to lock your phone in your pocket; timestamp clock stays exact.'
+      'Clock stays accurate if you lock your phone, but the end chime only plays while IronPulse is open.'
     ],
     defaultPrescription: { durationSec: 1800 },
     swaps: {
