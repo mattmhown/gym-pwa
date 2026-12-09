@@ -1,7 +1,7 @@
 // Offline-first, atomic app shell.
 // BUMP CACHE_VERSION ON EVERY DEPLOY: the new worker downloads the complete file
 // set into a fresh cache, takes over, and the next launch runs only the new files.
-const CACHE_VERSION = 'ironpulse-2026-12-08.1';
+const CACHE_VERSION = 'ironpulse-2026-12-09.1';
 
 const ASSETS = [
   './',

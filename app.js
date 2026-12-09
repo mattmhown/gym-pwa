@@ -255,6 +255,27 @@ const App = {
       })
     );
 
+    // Honest minutes for the Short option, from the same compiler.
+    const expressMinutes = computed(
+      () =>
+        compileSessionPlan(PROGRAM_SESSIONS[viewedSessionIndex.value], {
+          readiness: state.readiness,
+          express: true,
+          gap: gapAnalysis.value,
+          guards: activeGuardIds.value,
+          unit: state.settings.unit,
+          exerciseMemory: state.exerciseMemory
+        }).estMinutes
+    );
+
+    const planChangeNote = computed(() => {
+      const notes = [];
+      if (state.readiness === 'low') notes.push('Tired: 2 sets each, lighter weights, intervals become easy steady cardio');
+      if (state.readiness === 'charged') notes.push('Strong: an extra set or round where it’s safe');
+      if (state.expressMode) notes.push('Short: extras dropped, shorter rests and warm-up');
+      return notes.join(' · ');
+    });
+
     function cyclePreviewSession(delta) {
       audioEngine.unlock();
       audioEngine.playCue('tap');
@@ -298,6 +319,63 @@ const App = {
       );
     });
 
+    // Block bottom-control taps briefly whenever those controls change meaning.
+    const dockLocked = ref(false);
+    let dockLockId = null;
+    const dockState = computed(() => {
+      const s = state.liveSession;
+      if (!s) return '';
+      return [
+        s.activeIndex,
+        currentItem.value?.completedSets?.length ?? 0,
+        s.timer?.kind ?? 'none',
+        awaitingFeelPrompt.value
+      ].join('|');
+    });
+    watch(dockState, () => {
+      dockLocked.value = true;
+      clearTimeout(dockLockId);
+      dockLockId = setTimeout(() => {
+        dockLocked.value = false;
+      }, 450);
+    });
+
+    // What the bar at the bottom of the workout screen shows.
+    const stageCue = computed(() => {
+      const it = currentItem.value;
+      if (!it) return null;
+      const t = state.liveSession?.timer;
+      const notStarted = it.mode === 'strength' ? it.completedSets.length === 0 && !t : !t;
+      if (it.setup && notStarted) return { label: 'Setup', text: it.setup };
+      if (it.mode === 'intervals' && t?.kind === 'interval-rest' && it.cues[1]) {
+        return { label: 'Easy phase', text: it.cues[1] };
+      }
+      return { label: 'Form', text: it.cues[0] };
+    });
+
+    const repDisplay = computed(() => {
+      const it = currentItem.value;
+      if (!it) return null;
+      if (it.holdSec > 0) return { value: `${it.holdSec}s`, unit: 'hold' };
+      const [count, per] = String(it.reps).split(' / ');
+      return { value: count.replace('-', '–'), unit: per ? `reps each ${per}` : 'reps' };
+    });
+
+    // Outdoor walk: turnaround and finish times, readable from the lock screen clock.
+    const walkTimes = computed(() => {
+      const it = currentItem.value;
+      const t = state.liveSession?.timer;
+      if (!it || it.equipment !== 'outdoor' || !t || t.kind !== 'steady' || t.paused) return null;
+      const fmt = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      return { turn: fmt(t.endTime - t.totalMs / 2), done: fmt(t.endTime) };
+    });
+
+    const hasLoggedWork = computed(() =>
+      Boolean(
+        state.liveSession?.items.some((it) => it.status === 'completed' || it.completedSets.length > 0)
+      )
+    );
+
     const upNextItem = computed(() => {
       const sess = state.liveSession;
       if (!sess) return null;
@@ -310,7 +388,7 @@ const App = {
     const sessionProgressPct = computed(() => {
       const sess = state.liveSession;
       if (!sess || sess.items.length === 0) return 0;
-      const done = sess.items.filter((it) => it.status === 'completed').length;
+      const done = sess.items.filter((it) => it.status === 'completed' || it.status === 'skipped').length;
       return Math.round((done / sess.items.length) * 100);
     });
 
@@ -461,9 +539,9 @@ const App = {
 
       audioEngine.unlock();
       audioEngine.playCue('tap');
-      audioEngine.speak('Get set, 3 seconds', true);
+      audioEngine.speak('Get into position', true);
 
-      const leadMs = 3000;
+      const leadMs = 10000;
       sess.timer = {
         kind: 'hold-leadin',
         endTime: Date.now() + leadMs,
@@ -689,7 +767,7 @@ const App = {
         (it, idx) => idx !== sess.activeIndex && (it.status === 'pending' || it.status === 'parked')
       );
       if (candidateIdx === -1) {
-        showToast('Only exercise remaining in queue', 'neutral');
+        showToast('Nothing else left. Skip it from Up next instead.', 'neutral');
         return;
       }
 
@@ -700,8 +778,29 @@ const App = {
 
       sess.activeIndex = candidateIdx;
       sess.items[candidateIdx].status = 'active';
-      audioEngine.speak(`Parked. Moving to ${sess.items[candidateIdx].voiceCue}`, true);
-      showToast(`Parked ${item.name} for later`, 'amber');
+      audioEngine.speak(`Later. Moving to ${sess.items[candidateIdx].voiceCue}`, true);
+      showToast(`Moved ${item.name} to later`, 'amber');
+      scheduleSave(true);
+    }
+
+    function skipCurrentExercise() {
+      const sess = state.liveSession;
+      const item = currentItem.value;
+      if (!sess || !item) return;
+      audioEngine.unlock();
+      audioEngine.playCue('tap');
+      sess.timer = null;
+      item.status = 'skipped';
+      activeSheet.value = null;
+      const nextIdx = findNextRunnableIndex(sess);
+      if (nextIdx === -1) {
+        completeEntireSession();
+        return;
+      }
+      sess.activeIndex = nextIdx;
+      sess.items[nextIdx].status = 'active';
+      showElapsedClock.value = false;
+      audioEngine.speak(`Next, ${sess.items[nextIdx].voiceCue}`, true);
       scheduleSave(true);
     }
 
@@ -713,7 +812,7 @@ const App = {
       }
 
       const target = sess.items[targetIndex];
-      if (!target || target.status === 'completed') return;
+      if (!target || target.status === 'completed' || target.status === 'skipped') return;
 
       audioEngine.unlock();
       audioEngine.playCue('tap');
@@ -780,13 +879,20 @@ const App = {
       scheduleSave(true);
     }
 
-    function abortWorkoutSession() {
+    function finishWorkoutNow() {
+      activeSheet.value = null;
+      audioEngine.unlock();
+      completeEntireSession(); // saves history, advances the program, shows the receipt
+    }
+
+    function discardWorkout() {
+      if (!window.confirm('Discard this workout? It won’t count as a session.')) return;
       audioEngine.unlock();
       audioEngine.stopAll();
       state.liveSession = null;
       activeSheet.value = null;
       scheduleSave(true);
-      showToast('Session exited — progress saved up to last set', 'neutral');
+      showToast('Workout discarded', 'neutral');
     }
 
     function closeReceiptToDeck() {
@@ -921,16 +1027,17 @@ const App = {
       { immediate: true }
     );
 
-    // Wake lock follows the live session however it starts or ends (finish, exit, restore).
+    // Wake lock follows the live session however it starts or ends (finish, exit, restore),
+    // except outdoors, where the phone goes in a pocket.
+    watch(
+      () => Boolean(state.liveSession) && currentItem.value?.equipment !== 'outdoor',
+      (hold) => (hold ? wakeLockManager.acquire() : wakeLockManager.release()),
+      { immediate: true }
+    );
     watch(
       () => Boolean(state.liveSession),
       (live) => {
-        if (live) {
-          wakeLockManager.acquire();
-        } else {
-          wakeLockManager.release();
-          activeSheet.value = null;
-        }
+        if (!live) activeSheet.value = null;
       },
       { immediate: true }
     );
@@ -938,7 +1045,7 @@ const App = {
     // --- SETTINGS & BACKUP ACTIONS ---
     function cycleAudioMode() {
       audioEngine.unlock();
-      const order = ['chimes', 'coach', 'silent'];
+      const order = ['chimes', 'silent', 'coach'];
       const next = order[(order.indexOf(state.settings.audioMode) + 1) % order.length];
       state.settings.audioMode = next;
       audioEngine.setMode(next);
@@ -1052,6 +1159,7 @@ const App = {
       if (hourClockId) clearInterval(hourClockId);
       if (toastTimeoutId) clearTimeout(toastTimeoutId);
       if (saveDebounceId) clearTimeout(saveDebounceId);
+      clearTimeout(dockLockId);
       document.removeEventListener('visibilitychange', handleVisibilityOrPageHide);
       window.removeEventListener('pagehide', handleVisibilityOrPageHide);
       wakeLockManager.release();
@@ -1078,6 +1186,7 @@ const App = {
       skippedRecoveryFromIndex,
       showElapsedClock,
       awaitingFeelPrompt,
+      dockLocked,
       lastReceipt,
       toast,
 
@@ -1088,6 +1197,8 @@ const App = {
       staleGuardIds,
       gapAnalysis,
       compiledPreview,
+      expressMinutes,
+      planChangeNote,
       activeSession,
       currentItem,
       upNextItem,
@@ -1096,6 +1207,10 @@ const App = {
       activeTimerProgressPct,
       activeSteadyDisplayClock,
       legPressBreakdown,
+      stageCue,
+      repDisplay,
+      walkTimes,
+      hasLoggedWork,
 
       // Deck & readiness actions
       setReadiness,
@@ -1123,7 +1238,9 @@ const App = {
       finishTimedExerciseNow,
       parkCurrentExercise,
       jumpToQueueItem,
-      abortWorkoutSession,
+      skipCurrentExercise,
+      finishWorkoutNow,
+      discardWorkout,
       closeReceiptToDeck,
 
       // Settings & backup actions

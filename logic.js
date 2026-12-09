@@ -9,6 +9,10 @@ import {
 export const KG_TO_LB = 2.20462262;
 export const STALE_GUARD_MS = 72 * 60 * 60 * 1000;
 const MAX_SWAP_DEPTH = 4;
+const DEFAULT_STOP_IF = {
+  strength: 'Sharp pain, or pain in a joint. Muscle burn and shaking are normal.',
+  cardio: 'Chest pain or tightness, feeling dizzy or faint, or breathlessness that doesn’t settle within a minute of slowing down. Stop for today.'
+};
 
 export function snapToStep(value, step) {
   if (!step || step <= 0) return Math.round(value);
@@ -36,8 +40,8 @@ export function computeGapAnalysis(lastCompletedAt, now, currentSessionIndex) {
       status: 'fresh',
       daysOff: 0,
       badge: 'Cycle 1 · Ready',
-      headline: 'Calibrated & Ready',
-      detail: 'Weights adapt after every session. Pick today’s readiness below.',
+      headline: 'First session',
+      detail: 'These are test weights. After set 1, adjust with − or +.',
       loadFactor: 1.0,
       setDelta: 0,
       suppressOverload: false,
@@ -50,8 +54,8 @@ export function computeGapAnalysis(lastCompletedAt, now, currentSessionIndex) {
       status: 'trained-today',
       daysOff: 0,
       badge: 'Logged Today',
-      headline: 'Session Complete Today',
-      detail: 'Next session is queued below whenever you return.',
+      headline: 'Done for today',
+      detail: 'In your first weeks, rest a day between weight sessions. Walks are fine any day.',
       loadFactor: 1.0,
       setDelta: 0,
       suppressOverload: false,
@@ -78,8 +82,8 @@ export function computeGapAnalysis(lastCompletedAt, now, currentSessionIndex) {
       status: 'busy-week',
       daysOff,
       badge: `${daysOff}d Gap · Steady Hold`,
-      headline: `${daysOff} Days Since Last Session`,
-      detail: 'Weights held steady today so you step straight back into groove.',
+      headline: `${daysOff} days since your last session`,
+      detail: 'Same weights as last time. No increases today.',
       loadFactor: 1.0,
       setDelta: 0,
       suppressOverload: true,
@@ -92,8 +96,8 @@ export function computeGapAnalysis(lastCompletedAt, now, currentSessionIndex) {
       status: 'rust-shake',
       daysOff,
       badge: `${daysOff}d Off · Smart Re-Entry`,
-      headline: 'Smart Re-Entry Protection',
-      detail: 'Trimmed 1 set per lift and dialed loads to 92.5% to prevent heavy soreness.',
+      headline: 'Welcome back',
+      detail: 'After a break: one set fewer and about 8% lighter today.',
       loadFactor: 0.925,
       setDelta: -1,
       suppressOverload: true,
@@ -105,8 +109,8 @@ export function computeGapAnalysis(lastCompletedAt, now, currentSessionIndex) {
     status: 'ramp-back',
     daysOff,
     badge: `${daysOff}d Off · Ramp-Back`,
-    headline: 'Tendon Ramp-Back Active',
-    detail: 'Loads dialed to 90% with reduced volume to rebuild tissue tolerance safely.',
+    headline: 'Welcome back',
+    detail: 'Long break: one set fewer and about 10% lighter today.',
     loadFactor: 0.9,
     setDelta: -1,
     suppressOverload: true,
@@ -186,7 +190,7 @@ export function resolveExerciseWeight(exerciseId, readinessMode, gap, unit, memo
 
   let target = base;
   let modulated = false;
-  let badge = memory ? `Last: ${base}${unit}` : `Suggested: ${base}${unit}`;
+  let badge = memory ? `Last: ${base}${unit}` : 'First time · test weight';
 
   const readinessFactor = readinessMode === 'low' ? 0.92 : 1.0;
   const combinedFactor = Math.min(readinessFactor, gap.loadFactor);
@@ -207,7 +211,7 @@ export function resolveExerciseWeight(exerciseId, readinessMode, gap, unit, memo
       (memory.lastFeel === 'easy' || memory.lastFeel === 'solid')
     ) {
       target = Number((base + step).toFixed(2));
-      badge = `+${step}${unit} Overload`;
+      badge = `+${step}${unit} (Strong day)`;
     } else if (readinessMode === 'steady' && memory.lastFeel === 'easy') {
       target = Number((base + step).toFixed(2));
       badge = `+${step}${unit} (Easy last time)`;
@@ -218,34 +222,37 @@ export function resolveExerciseWeight(exerciseId, readinessMode, gap, unit, memo
 }
 
 // --- WEIGHT MEMORY WRITE RULE ---
-// Called once per exercise when it is finalized. A deloaded day (low readiness or
-// a layoff) is temporary: it never lowers the stored baseline or its feel rating.
-// It only re-baselines if you lifted more than your normal baseline anyway.
-// Returns null when memory should stay as it is.
+// Called once per exercise when it is finalized. Returns null when memory should
+// stay as it is (unweighted, or no weight lifted).
 export function buildExerciseMemory(prev, item, feelRating) {
   if (!item.weighted || !(item.workingWeight > 0)) return null;
 
-  const liftedAboveBase = item.workingWeight > (item.baseWeight || 0);
-  if (item.weightModulated && !liftedAboveBase) return null;
+  const step = item.weightStep || 0;
+  let weight = item.workingWeight;
+  let lastFeel = feelRating || 'solid';
+
+  if (lastFeel === 'fail') {
+    // Couldn't finish: next time starts one step lighter.
+    weight = Math.max(step, Number((weight - step).toFixed(2)));
+  } else if (item.weightModulated && weight <= (item.baseWeight || 0)) {
+    // Lighter day (Tired, or back after a break): keep the normal weight, and
+    // don't let "easy" at a lighter weight count as easy at the normal weight.
+    weight = item.baseWeight;
+    if (lastFeel === 'easy') lastFeel = 'solid';
+  }
 
   const unit = item.unit;
   let weightKg;
   let weightLb;
   if (unit === 'kg') {
-    weightKg = item.workingWeight;
-    weightLb = snapToStep(item.workingWeight * KG_TO_LB, EQUIPMENT_RULES[item.equipment]?.stepLb || 5);
+    weightKg = weight;
+    weightLb = snapToStep(weight * KG_TO_LB, EQUIPMENT_RULES[item.equipment]?.stepLb || 5);
   } else {
-    weightLb = item.workingWeight;
-    weightKg = snapToStep(item.workingWeight / KG_TO_LB, EQUIPMENT_RULES[item.equipment]?.stepKg || 2.5);
+    weightLb = weight;
+    weightKg = snapToStep(weight / KG_TO_LB, EQUIPMENT_RULES[item.equipment]?.stepKg || 2.5);
   }
 
-  return {
-    weightKg,
-    weightLb,
-    lastUnit: unit,
-    lastFeel: feelRating || prev?.lastFeel || 'solid',
-    updatedAt: Date.now()
-  };
+  return { weightKg, weightLb, lastUnit: unit, lastFeel, updatedAt: Date.now() };
 }
 
 // --- AUTOREGULATED SESSION COMPILER ---
@@ -319,16 +326,24 @@ function compileItem(item, exercise, swappedFor, slotIndex, { readiness, express
   const intervalRestSec = basePrescription.restSec || 120;
   const workLabel = basePrescription.workLabel || 'High Effort';
   const restLabel = basePrescription.restLabel || 'Moderate Pace';
-  let adaptationNote = swappedFor ? `${swappedFor} Guard Swap` : null;
+  let adaptationNote = swappedFor ? `Swapped · sore ${swappedFor.toLowerCase()}` : null;
+
+  const memory = exerciseMemory[exercise.id];
+  const firstTime = Boolean(EQUIPMENT_RULES[exercise.equipment]?.weighted) && !memory;
 
   if (effectiveMode === 'strength') {
     if (readiness === 'low') {
       sets = Math.min(sets, 2);
     } else if (gap.setDelta < 0) {
       sets = Math.max(2, sets + gap.setDelta);
-    } else if (readiness === 'charged' && gap.daysOff <= 2 && !express && item.canAddChargedSet) {
+    } else if (readiness === 'charged' && gap.daysOff <= 2 && !express && item.canAddChargedSet && !firstTime) {
       sets = sets + 1;
-      adaptationNote = adaptationNote || '+1 Top Set';
+      adaptationNote = adaptationNote || '+1 set';
+    }
+
+    if (firstTime) {
+      sets = Math.min(sets, 2);
+      adaptationNote = adaptationNote || 'First time · 2 sets';
     }
 
     if (express) {
@@ -341,12 +356,12 @@ function compileItem(item, exercise, swappedFor, slotIndex, { readiness, express
     if (readiness === 'low') {
       effectiveMode = 'steady';
       durationSec = Math.max(360, Math.round((rawTotalSec * 0.65) / 60) * 60);
-      adaptationNote = 'Low Tank · Smooth Zone 2';
+      adaptationNote = 'Tired · easy steady pace';
     } else if (express) {
       rounds = Math.max(3, rounds - 1);
     } else if (readiness === 'charged' && gap.daysOff <= 2) {
       rounds = rounds + 1;
-      adaptationNote = adaptationNote || '+1 Sprint Round';
+      adaptationNote = adaptationNote || '+1 round';
     }
   } else if (effectiveMode === 'steady') {
     if (item.priority === 'warmup') {
@@ -359,7 +374,7 @@ function compileItem(item, exercise, swappedFor, slotIndex, { readiness, express
     }
   }
 
-  const weightInfo = resolveExerciseWeight(exercise.id, readiness, gap, unit, exerciseMemory[exercise.id]);
+  const weightInfo = resolveExerciseWeight(exercise.id, readiness, gap, unit, memory);
 
   let estSeconds;
   if (effectiveMode === 'strength') {
@@ -399,6 +414,9 @@ function compileItem(item, exercise, swappedFor, slotIndex, { readiness, express
     weightBadge: weightInfo.badge,
     adaptationNote,
     swappedFor,
+    firstTime,
+    setup: exercise.setup || null,
+    stopIf: exercise.stopIf || (exercise.mode === 'strength' ? DEFAULT_STOP_IF.strength : DEFAULT_STOP_IF.cardio),
     cues: exercise.cues,
     voiceCue: exercise.voiceCue,
     estSeconds

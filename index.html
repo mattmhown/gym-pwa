@@ -114,12 +114,6 @@
           </div>
           <div class="telemetry-badges">
             <span class="micro-badge">Cycle {{ state.cycleCount }}</span>
-            <span
-              class="micro-badge"
-              :class="gapAnalysis.loadFactor < 1 ? 'warn' : 'accent'"
-            >
-              {{ gapAnalysis.badge }}
-            </span>
           </div>
         </header>
 
@@ -128,7 +122,7 @@
           <!-- Home Screen Storage Isolation Guard -->
           <div v-if="showStandaloneHint" class="alert-strip amber">
             <span>
-              Install to Home Screen (<strong>Share → Add to Home Screen</strong>) to lock permanent iPhone storage.
+              Install to Home Screen (<strong>Share → Add to Home Screen</strong>) so iPhone keeps your history.
             </span>
             <div class="alert-actions">
               <button type="button" class="mini-btn" @click="dismissStandaloneBanner">Hide</button>
@@ -153,7 +147,7 @@
           </div>
 
           <!-- Elapsed-Days Intelligence Card -->
-          <div class="gap-card">
+          <div v-if="gapAnalysis.status !== 'in-rhythm'" class="gap-card">
             <div>
               <div class="gap-title">{{ gapAnalysis.headline }}</div>
               <div class="gap-detail">{{ gapAnalysis.detail }}</div>
@@ -164,7 +158,7 @@
               class="mini-btn accent"
               @click="resetToPrimerSession"
             >
-              Session 1
+              Restart at Session 1
             </button>
           </div>
 
@@ -175,22 +169,19 @@
                 SESSION {{ compiledPreview.sessionNumber }} OF {{ PROGRAM_SESSIONS.length }} · WK {{ compiledPreview.week }}
                 <template v-if="previewOffset !== 0"> · PREVIEW</template>
               </span>
-              <span class="duration-pill tabular">
-                <svg class="icon icon-sm"><use href="#icon-clock"></use></svg>
-                ~{{ compiledPreview.estMinutes }} min
-              </span>
             </div>
 
             <h1 class="deck-title">{{ compiledPreview.title }}</h1>
             <p class="deck-subtitle">
               {{ compiledPreview.subtitle }}
               <template v-if="compiledPreview.trimmedAccessories > 0">
-                · Express (-{{ compiledPreview.trimmedAccessories }} accessory)
+                · Short (−{{ compiledPreview.trimmedAccessories }} extra)
               </template>
               <template v-if="compiledPreview.droppedSwaps > 0">
-                · {{ compiledPreview.droppedSwaps }} skipped (no safe swap)
+                · {{ compiledPreview.droppedSwaps }} removed for sore joints
               </template>
             </p>
+            <p v-if="planChangeNote" class="gap-detail">{{ planChangeNote }}</p>
 
             <div class="preview-list">
               <div
@@ -202,7 +193,7 @@
                   <div class="preview-name">{{ item.name }}</div>
                   <div class="preview-sub">
                     <span>{{ item.equipmentLabel }}</span>
-                    <span v-if="item.swappedFor" class="swap-tag">{{ item.swappedFor }} Safe</span>
+                    <span v-if="item.swappedFor" class="swap-tag">Swap · sore {{ item.swappedFor.toLowerCase() }}</span>
                     <span v-else-if="item.adaptationNote" class="note-tag">{{ item.adaptationNote }}</span>
                   </div>
                 </div>
@@ -258,7 +249,7 @@
             >
               <svg class="icon icon-sm"><use href="#icon-shield"></use></svg>
               <span>
-                {{ activeGuardLabels.length ? activeGuardLabels.join(' · ') : 'Body Clear' }}
+                {{ activeGuardLabels.length ? activeGuardLabels.join(' · ') : 'Anything sore?' }}
               </span>
             </button>
 
@@ -300,8 +291,8 @@
               :class="{ selected: state.readiness === 'low' }"
               @click="setReadiness('low')"
             >
-              <span class="r-label">Low Tank</span>
-              <span class="r-sub">Min Dose</span>
+              <span class="r-label">Tired</span>
+              <span class="r-sub">Shorter, lighter</span>
             </button>
             <button
               type="button"
@@ -309,8 +300,8 @@
               :class="{ selected: state.readiness === 'steady' }"
               @click="setReadiness('steady')"
             >
-              <span class="r-label">Steady</span>
-              <span class="r-sub">Baseline</span>
+              <span class="r-label">Normal</span>
+              <span class="r-sub">As planned</span>
             </button>
             <button
               type="button"
@@ -318,8 +309,8 @@
               :class="{ selected: state.readiness === 'charged' }"
               @click="setReadiness('charged')"
             >
-              <span class="r-label">Charged</span>
-              <span class="r-sub">Overload</span>
+              <span class="r-label">Strong</span>
+              <span class="r-sub">+1 set</span>
             </button>
             <button
               type="button"
@@ -327,8 +318,8 @@
               :class="{ selected: state.expressMode }"
               @click="toggleExpressMode"
             >
-              <span class="r-label">25m</span>
-              <span class="r-sub">Express</span>
+              <span class="r-label">Short</span>
+              <span class="r-sub">{{ expressMinutes }} min</span>
             </button>
           </div>
 
@@ -354,7 +345,7 @@
             </div>
             <div class="telemetry-badges">
               <span v-if="activeGuardLabels.length" class="micro-badge warn">
-                {{ activeGuardLabels.join(' · ') }} Guard
+                Sore: {{ activeGuardLabels.join(' · ') }}
               </span>
               <span class="micro-badge accent tabular">{{ sessionProgressPct }}%</span>
             </div>
@@ -367,11 +358,8 @@
         <!-- Dynamic Focal Stage -->
         <article class="workout-stage">
           <div class="stage-header">
-            <div class="stage-meta-row">
-              <span class="category-chip">{{ currentItem.category }}</span>
-              <span class="micro-badge">
-                {{ currentItem.swappedFor ? currentItem.swappedFor + ' Safe Swap' : currentItem.equipmentLabel }}
-              </span>
+            <div v-if="currentItem.swappedFor" class="gap-detail">
+              Swapped · sore {{ currentItem.swappedFor.toLowerCase() }}
             </div>
 
             <h1 class="exercise-title">{{ currentItem.name }}</h1>
@@ -399,23 +387,10 @@
           <div class="stage-center">
             <!-- 1. Post-Exercise Ghost Feel Prompt -->
             <template v-if="awaitingFeelPrompt">
-              <div class="phase-kicker">ALL {{ currentItem.sets }} SETS COMPLETE</div>
-              <div class="plate-pill">
-                How did {{ currentItem.workingWeight }} {{ state.settings.unit }} feel?
-              </div>
-              <div class="feel-grid">
-                <button type="button" class="feel-btn easy" @click="submitExerciseFeel('easy')">
-                  <span class="f-title">Easy</span>
-                  <span class="f-hint">+{{ currentItem.weightStep }}{{ state.settings.unit }} next</span>
-                </button>
-                <button type="button" class="feel-btn" @click="submitExerciseFeel('solid')">
-                  <span class="f-title">Solid</span>
-                  <span class="f-hint">Good work</span>
-                </button>
-                <button type="button" class="feel-btn" @click="submitExerciseFeel('max')">
-                  <span class="f-title">Max</span>
-                  <span class="f-hint">Hold load</span>
-                </button>
+              <div class="phase-kicker">ALL {{ currentItem.sets }} SETS DONE</div>
+              <div class="feel-question">
+                Last set at {{ currentItem.workingWeight }} {{ state.settings.unit }}: how many more reps could you
+                have done?
               </div>
             </template>
 
@@ -462,8 +437,8 @@
             <!-- 4. Active Strength Set & Weight Stepper Console -->
             <template v-else-if="currentItem.mode === 'strength'">
               <div class="rep-callout">
-                <span class="rep-value">{{ currentItem.reps }}</span>
-                <span class="rep-unit">Target</span>
+                <span class="rep-value">{{ repDisplay.value }}</span>
+                <span class="rep-unit">{{ repDisplay.unit }}</span>
               </div>
 
               <div v-if="currentItem.weighted" class="weight-console">
@@ -493,13 +468,24 @@
                 </div>
 
                 <div class="weight-meta-row">
-                  <span v-if="currentItem.weightBadge" class="micro-badge accent">
+                  <span
+                    v-if="currentItem.weightBadge && !currentItem.weightBadge.startsWith('Last:')"
+                    class="micro-badge accent"
+                  >
                     {{ currentItem.weightBadge }}
                   </span>
                   <span v-if="legPressBreakdown" class="plate-pill">
                     {{ legPressBreakdown }}
                   </span>
                 </div>
+
+                <p v-if="currentItem.firstTime && currentItem.completedSets.length < 2" class="first-time-hint">
+                  {{
+                    currentItem.completedSets.length === 0
+                      ? 'Test weight. Do the reps with good form, then judge it.'
+                      : 'Set 1 too easy? Tap +. Couldn’t reach the reps? Tap −.'
+                  }}
+                </p>
               </div>
 
               <div v-else class="plate-pill">
@@ -522,17 +508,18 @@
 
               <template v-else>
                 <div class="phase-kicker">
-                  <template v-if="activeSession.timer.kind === 'interval-leadin'">
-                    GET READY
-                  </template>
-                  <template v-else>
-                    ROUND {{ activeSession.timer.round }}/{{ activeSession.timer.totalRounds }} ·
-                    {{
-                      activeSession.timer.kind === 'interval-work'
-                        ? activeSession.timer.workLabel
-                        : activeSession.timer.restLabel
-                    }}
-                  </template>
+                  {{
+                    activeSession.timer.kind === 'interval-leadin'
+                      ? 'GET READY'
+                      : 'ROUND ' + activeSession.timer.round + ' OF ' + activeSession.timer.totalRounds
+                  }}
+                </div>
+                <div v-if="activeSession.timer.kind !== 'interval-leadin'" class="phase-word">
+                  {{
+                    activeSession.timer.kind === 'interval-work'
+                      ? activeSession.timer.workLabel
+                      : activeSession.timer.restLabel
+                  }}
                 </div>
                 <div class="giant-clock">{{ formatClock(activeTimerRemainingSec) }}</div>
                 <div class="timer-bar-track">
@@ -574,9 +561,11 @@
               </div>
               <button type="button" class="plate-pill" @click="showElapsedClock = !showElapsedClock">
                 {{
-                  activeSession.timer
+                  walkTimes
+                    ? 'Turn back at ' + walkTimes.turn + ' · Done at ' + walkTimes.done
+                    : activeSession.timer
                     ? 'Tap clock to flip Remaining / Elapsed'
-                    : 'Clock stays accurate if locked · chime needs app open'
+                    : 'You can lock your phone. The time keeps counting.'
                 }}
               </button>
             </template>
@@ -584,12 +573,12 @@
 
           <!-- Compact Form Cue Bar -->
           <button type="button" class="stage-footer-cue" @click="activeSheet = 'cues'">
-            <strong>Form:</strong> {{ currentItem.cues[0] }}
+            <strong>{{ stageCue.label }}:</strong> {{ stageCue.text }}
           </button>
         </article>
 
         <!-- Bottom Thumb Control Dock -->
-        <footer class="thumb-dock">
+        <footer class="thumb-dock" :class="{ locked: dockLocked }">
           <!-- Up Next Queue Drawer Trigger -->
           <button type="button" class="upnext-bar" @click="activeSheet = 'queue'">
             <span>
@@ -603,14 +592,9 @@
 
           <!-- Mid-Session Quick Utilities -->
           <div class="utility-row">
-            <button type="button" class="util-pill" @click="activeSheet = 'cues'">
-              <svg class="icon icon-sm"><use href="#icon-info"></use></svg>
-              <span>Cues</span>
-            </button>
-
             <button type="button" class="util-pill" @click="parkCurrentExercise">
               <svg class="icon icon-sm"><use href="#icon-swap"></use></svg>
-              <span>Machine Taken</span>
+              <span>Do later</span>
             </button>
 
             <button
@@ -644,14 +628,24 @@
           </div>
 
           <!-- Mode-Specific Primary Bottom Trigger -->
-          <button
-            v-if="awaitingFeelPrompt"
-            type="button"
-            class="cta-secondary"
-            @click="submitExerciseFeel('solid')"
-          >
-            Log as Solid &amp; Continue
-          </button>
+          <div v-if="awaitingFeelPrompt" class="feel-grid">
+            <button type="button" class="feel-btn" @click="submitExerciseFeel('easy')">
+              <span class="f-title">3 or more</span>
+              <span class="f-hint">{{ currentItem.weightModulated ? 'Normal weight next time' : 'Heavier next time' }}</span>
+            </button>
+            <button type="button" class="feel-btn" @click="submitExerciseFeel('solid')">
+              <span class="f-title">1–2 more</span>
+              <span class="f-hint">Same weight next time</span>
+            </button>
+            <button type="button" class="feel-btn" @click="submitExerciseFeel('max')">
+              <span class="f-title">None</span>
+              <span class="f-hint">Same weight next time</span>
+            </button>
+            <button type="button" class="feel-btn" @click="submitExerciseFeel('fail')">
+              <span class="f-title">Couldn’t finish</span>
+              <span class="f-hint">Lighter next time</span>
+            </button>
+          </div>
 
           <div
             v-else-if="currentItem.mode === 'strength' && activeSession.timer?.kind === 'rest'"
@@ -659,9 +653,6 @@
           >
             <button type="button" class="adj-btn" @click="adjustActiveTimerSeconds(-15)">−15s</button>
             <button type="button" class="adj-btn" @click="adjustActiveTimerSeconds(15)">+15s</button>
-            <button type="button" class="adj-btn" @click="toggleTimerPause">
-              {{ activeSession.timer.paused ? 'Resume' : 'Pause' }}
-            </button>
             <button type="button" class="adj-btn primary-skip" @click="skipRestTimer">
               Skip
             </button>
@@ -719,8 +710,8 @@
               <button type="button" class="cta-secondary" @click="toggleTimerPause">
                 {{ activeSession.timer.paused ? 'Resume' : 'Pause' }}
               </button>
-              <button type="button" class="cta-primary" @click="skipIntervalPhase">
-                <span>Skip Phase</span>
+              <button type="button" class="cta-secondary" @click="skipIntervalPhase">
+                Skip phase
               </button>
             </div>
           </template>
@@ -779,9 +770,9 @@
             </div>
             <div class="stat-box">
               <div class="stat-value">{{ lastReceipt.totalSets }}</div>
-              <div class="stat-label">Sets &amp; Blocks</div>
+              <div class="stat-label">Sets done</div>
             </div>
-            <div class="stat-box">
+            <div v-if="lastReceipt.totalVolume > 0" class="stat-box">
               <div class="stat-value">
                 {{ lastReceipt.totalVolume.toLocaleString() }} {{ lastReceipt.unit }}
               </div>
@@ -831,7 +822,7 @@
           <div v-if="activeSheet === 'queue' && activeSession" class="bottom-sheet">
             <div class="sheet-handle"></div>
             <div class="sheet-header">
-              <h2 class="sheet-title">Session Queue (Tap to Jump)</h2>
+              <h2 class="sheet-title">Up next</h2>
               <button type="button" class="sheet-close-btn" @click="activeSheet = null">Done</button>
             </div>
             <div class="sheet-body">
@@ -843,9 +834,9 @@
                 :class="{
                   active: idx === activeSession.activeIndex,
                   parked: item.status === 'parked',
-                  done: item.status === 'completed'
+                  done: item.status === 'completed' || item.status === 'skipped'
                 }"
-                :disabled="item.status === 'completed'"
+                :disabled="item.status === 'completed' || item.status === 'skipped'"
                 @click="jumpToQueueItem(idx)"
               >
                 <div class="preview-left">
@@ -869,12 +860,18 @@
                     idx === activeSession.activeIndex
                       ? 'Active'
                       : item.status === 'parked'
-                      ? 'Parked'
+                      ? 'Later'
                       : item.status === 'completed'
                       ? 'Done'
+                      : item.status === 'skipped'
+                      ? 'Skipped'
                       : 'Jump'
                   }}
                 </span>
+              </button>
+
+              <button v-if="currentItem" type="button" class="cta-secondary" @click="skipCurrentExercise">
+                Skip {{ currentItem.name }}
               </button>
             </div>
           </div>
@@ -883,10 +880,14 @@
           <div v-else-if="activeSheet === 'bodyguard'" class="bottom-sheet">
             <div class="sheet-handle"></div>
             <div class="sheet-header">
-              <h2 class="sheet-title">Body Guard · Safe Swaps</h2>
+              <h2 class="sheet-title">Sore or injured?</h2>
               <button type="button" class="sheet-close-btn" @click="activeSheet = null">Done</button>
             </div>
             <div class="sheet-body">
+              <p class="gap-detail">
+                This changes today's exercises. It isn't treatment. Sharp or worsening pain means stop and get it
+                checked.
+              </p>
               <button
                 v-for="region in BODY_REGIONS"
                 :key="region.id"
@@ -900,7 +901,7 @@
                   <div class="gap-detail" style="margin-top: 4px">{{ region.detail }}</div>
                 </div>
                 <span class="micro-badge" :class="{ warn: Boolean(state.bodyGuards[region.id]) }">
-                  {{ state.bodyGuards[region.id] ? 'Guarded' : 'Clear' }}
+                  {{ state.bodyGuards[region.id] ? 'On' : 'Off' }}
                 </span>
               </button>
 
@@ -924,6 +925,10 @@
               <button type="button" class="sheet-close-btn" @click="activeSheet = null">Close</button>
             </div>
             <div class="sheet-body">
+              <div v-if="currentItem.setup" class="cue-row">
+                <span class="cue-num">S</span>
+                <span><strong>Setup:</strong> {{ currentItem.setup }}</span>
+              </div>
               <div
                 v-for="(cue, idx) in currentItem.cues"
                 :key="idx"
@@ -932,6 +937,10 @@
                 <span class="cue-num">{{ idx + 1 }}</span>
                 <span>{{ cue }}</span>
               </div>
+              <div v-if="currentItem.stopIf" class="cue-row stop-row">
+                <span class="cue-num">!</span>
+                <span><strong>Stop if:</strong> {{ currentItem.stopIf }}</span>
+              </div>
             </div>
           </div>
 
@@ -939,7 +948,7 @@
           <div v-else-if="activeSheet === 'settings'" class="bottom-sheet">
             <div class="sheet-handle"></div>
             <div class="sheet-header">
-              <h2 class="sheet-title">Instrument &amp; Data Vault</h2>
+              <h2 class="sheet-title">Settings</h2>
               <button type="button" class="sheet-close-btn" @click="activeSheet = null">Done</button>
             </div>
 
@@ -1079,14 +1088,12 @@
 
               </div>
 
-              <button
-                v-if="screen === 'session'"
-                type="button"
-                class="danger-btn"
-                @click="abortWorkoutSession"
-              >
-                Exit Active Workout Session
-              </button>
+              <template v-if="screen === 'session'">
+                <button v-if="hasLoggedWork" type="button" class="cta-secondary" @click="finishWorkoutNow">
+                  Finish workout now · save what I did
+                </button>
+                <button type="button" class="danger-btn" @click="discardWorkout">Discard workout</button>
+              </template>
             </div>
           </div>
 
