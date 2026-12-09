@@ -78,7 +78,7 @@ test('Wrists guard swaps bench press to a wrist-safe lift (regression)', () => {
   }
 });
 
-test('Low Tank deload never lowers the stored baseline', () => {
+test('a Tired-day deload keeps the stored baseline and does not bank "easy"', () => {
   const memory = { weightKg: 20, weightLb: 45, lastFeel: 'solid' };
   const w = resolveExerciseWeight('db_bench_press', 'low', NO_GAP, 'kg', memory);
   assert.equal(w.weight, 17.5);
@@ -86,7 +86,9 @@ test('Low Tank deload never lowers the stored baseline', () => {
   assert.equal(w.badge, '-13% Deload'); // real snapped drop, not the raw 8% factor
 
   const item = { exerciseId: 'db_bench_press', equipment: 'dumbbell', weighted: true, targetWeight: w.weight, baseWeight: w.base, weightModulated: w.modulated };
-  assert.equal(buildExerciseMemory(memory, finishedItem(item), 'easy'), null);
+  const saved = buildExerciseMemory(memory, finishedItem(item), 'easy');
+  assert.equal(saved.weightKg, 20);
+  assert.equal(saved.lastFeel, 'solid');
 });
 
 test('a layoff deload holds the baseline, and lifting above baseline re-baselines', () => {
@@ -95,7 +97,9 @@ test('a layoff deload holds the baseline, and lifting above baseline re-baseline
   const w = resolveExerciseWeight('db_bench_press', 'steady', gap, 'kg', memory);
   assert.ok(w.weight < 25 && w.modulated);
   const item = { exerciseId: 'db_bench_press', equipment: 'dumbbell', weighted: true, targetWeight: w.weight, baseWeight: w.base, weightModulated: true };
-  assert.equal(buildExerciseMemory(memory, finishedItem(item), 'solid'), null);
+  const held = buildExerciseMemory(memory, finishedItem(item), 'solid');
+  assert.equal(held.weightKg, 25);
+  assert.equal(held.lastFeel, 'solid');
   assert.equal(buildExerciseMemory(memory, finishedItem(item, 27.5), 'solid').weightKg, 27.5);
 });
 
@@ -129,4 +133,50 @@ test('session summary keeps per-exercise detail', () => {
   assert.equal(s.totalSets, 3);
   assert.deepEqual(s.exercises[0], { id: 'db_bench_press', name: 'Bench', sets: 2, reps: '10-12', weight: 22.5, unit: 'kg', feel: 'solid' });
   assert.deepEqual(s.exercises[1], { id: 'warmup_row', name: 'Row', minutes: 5 });
+});
+
+test('back after a break: no jump above the old weight (leg press 110 -> 120, not 130)', () => {
+  const s5 = PROGRAM_SESSIONS.find((s) => s.id === 's5');
+  const now = Date.now();
+  const memory = { leg_press: { weightKg: 120, weightLb: 265, lastFeel: 'easy' } };
+
+  const backGap = computeGapAnalysis(now - 10 * DAY, now, 4);
+  const legPress = plan(s5, { gap: backGap, exerciseMemory: memory }).items.find((it) => it.exerciseId === 'leg_press');
+  assert.equal(legPress.targetWeight, 110);
+
+  const saved = buildExerciseMemory(memory.leg_press, finishedItem(legPress), 'max');
+  const nextGap = computeGapAnalysis(now, now + 2 * DAY, 5);
+  const next = plan(s5, { gap: nextGap, exerciseMemory: { leg_press: saved } }).items.find((it) => it.exerciseId === 'leg_press');
+  assert.equal(next.targetWeight, 120);
+});
+
+test('"Couldn\u2019t finish" saves one step lighter (bench 12.5 -> 10)', () => {
+  const s1 = PROGRAM_SESSIONS.find((s) => s.id === 's1');
+  const bench = plan(s1).items.find((it) => it.exerciseId === 'db_bench_press');
+  assert.equal(bench.targetWeight, 12.5);
+  assert.equal(buildExerciseMemory(null, finishedItem(bench), 'fail').weightKg, 10);
+});
+
+test('first time on a weighted exercise: at most 2 sets and a test-weight badge', () => {
+  const s1 = PROGRAM_SESSIONS.find((s) => s.id === 's1');
+  for (const readiness of ['low', 'steady', 'charged']) {
+    const weighted = plan(s1, { readiness }).items.filter((it) => it.mode === 'strength' && it.weighted);
+    assert.ok(weighted.length > 0);
+    for (const it of weighted) {
+      assert.ok(it.sets <= 2, `${readiness} ${it.exerciseId}: ${it.sets} sets`);
+      assert.equal(it.weightBadge, 'First time · test weight');
+    }
+  }
+});
+
+test('every non-recovery session starts with a warm-up', () => {
+  for (const s of PROGRAM_SESSIONS) {
+    assert.ok(s.items[0].priority === 'warmup' || s.focus === 'recovery', `${s.id} starts with ${s.items[0].exerciseId}`);
+  }
+});
+
+test('no session uses kettlebell swings', () => {
+  for (const s of PROGRAM_SESSIONS) {
+    assert.ok(!s.items.some((it) => it.exerciseId === 'kb_swing'), s.id);
+  }
 });

@@ -3,25 +3,25 @@ export const BODY_REGIONS = [
     id: 'lowerBack',
     label: 'Lower Back',
     shortLabel: 'Back',
-    detail: 'Eliminates spinal shear & hinge loads; swaps in sled, chest-supported & floor hip work.'
+    detail: 'Removes bending over with weight. Swaps in leg press, chest-supported rows and floor hip work.'
   },
   {
     id: 'shoulder',
     label: 'Shoulder',
     shortLabel: 'Shoulder',
-    detail: 'Replaces overhead & deep-stretch pressing with neutral-grip & horizontal pulling.'
+    detail: 'Removes overhead and wide pressing. Swaps in palms-facing-in presses and rows.'
   },
   {
     id: 'knees',
     label: 'Knees',
     shortLabel: 'Knees',
-    detail: 'Removes deep knee flexion & impact running; pivots to hip-hinge, glutes & low-impact ergs.'
+    detail: 'Removes deep squats, lunges and running. Swaps in hip work, bike and rower.'
   },
   {
     id: 'wrists',
     label: 'Wrists',
     shortLabel: 'Wrists',
-    detail: 'Removes loaded wrist extension & floor planks; swaps in forearm, strap-friendly & supine work.'
+    detail: 'Removes planks on your hands and heavy pressing grips. Swaps in forearm and lying-down work.'
   }
 ];
 
@@ -99,20 +99,30 @@ export const LEG_PRESS_PLATES = {
   lb: [45, 35, 25, 10, 5, 2.5]
 };
 
+// Shared machine setup lines (same machine, same setup).
+const TREADMILL_SETUP =
+  'Clip the safety key to your clothes. Stand on the side rails, start the belt at its slowest speed, step on, then speed up.';
+const ROWER_SETUP =
+  'Strap your feet in across the widest part of your shoe. Set the damper (the lever on the side of the fan) to 3–4. Press any button to wake the screen.';
+const BIKE_SETUP = 'Set the seat so your knee is still slightly bent when the pedal is at the bottom.';
+const LEG_PRESS_STOP_IF = 'Your lower back or bum lifts off the pad. Shorten how far you lower the sled.';
+const FRONT_SHOULDER_STOP_IF = 'Pain at the front of your shoulder.';
+
 export const EXERCISE_LIBRARY = {
   // --- WARM-UPS & STEADY RECOVERY ---
   warmup_treadmill: {
     id: 'warmup_treadmill',
-    name: 'Incline Walk or Light Jog',
+    name: 'Incline Walk Warm-Up',
     category: 'cardio',
     equipment: 'treadmill',
     mode: 'steady',
     defaultKg: 0,
     voiceCue: 'Treadmill warm up',
+    setup: TREADMILL_SETUP,
     cues: [
-      'Set 1–2% incline at a brisk walk or relaxed conversational jog.',
-      'Let shoulders drop away from ears; swing arms naturally.',
-      'Build core temperature steadily without chasing heart-rate spikes.'
+      'Walk at about 5–5.5 km/h with the incline at 2–4%.',
+      'Stand tall, shoulders relaxed, arms swinging. Don’t hold the handrails.',
+      'Aim for warm and slightly out of breath, not hard.'
     ],
     defaultPrescription: { durationSec: 480 },
     swaps: {
@@ -128,10 +138,11 @@ export const EXERCISE_LIBRARY = {
     mode: 'steady',
     defaultKg: 0,
     voiceCue: 'Rowing warm up',
+    setup: ROWER_SETUP,
     cues: [
-      'Damper 4–5: sequence Legs → Hips → Arms on the drive, Arms → Hips → Legs back.',
-      'Keep strokes smooth at 20–22 SPM with tall posture.',
-      'Push through mid-foot before leaning back.'
+      'Easy pace: about 20 strokes per minute (shown on the rower’s screen).',
+      'Each stroke: push with your legs, lean back slightly, then pull the handle to your lower ribs.',
+      'On the way back: arms out first, then lean forward, then bend your knees.'
     ],
     defaultPrescription: { durationSec: 360 },
     swaps: {
@@ -148,10 +159,11 @@ export const EXERCISE_LIBRARY = {
     mode: 'steady',
     defaultKg: 0,
     voiceCue: 'Stationary bike warm up',
+    setup: BIKE_SETUP,
     cues: [
-      'Adjust saddle to hip height so knee retains a slight 15° bend at bottom.',
-      'Spin smoothly at 75–85 RPM with light-moderate resistance.',
-      'Keep upper body quiet and hands relaxed on the bars.'
+      'Pedal smoothly against light resistance, about 75–85 turns a minute (RPM on the screen).',
+      'Keep your upper body relaxed and your hands light on the bars.',
+      'Aim for warm and slightly out of breath, not hard.'
     ],
     defaultPrescription: { durationSec: 360 }
   },
@@ -164,10 +176,11 @@ export const EXERCISE_LIBRARY = {
     mode: 'steady',
     defaultKg: 0,
     voiceCue: 'Outdoor recovery walk',
+    setup: 'Start the timer, then lock your phone and put it away. The time keeps counting.',
     cues: [
-      'Brisk, nasal-breathing pace—energizing rather than exhausting.',
-      'Unclench jaw and lengthen stride gently from the hips.',
-      'Clock stays accurate if you lock your phone, but the end chime only plays while IronPulse is open.'
+      'Brisk pace: you can still talk in full sentences.',
+      'Relax your jaw and shoulders and let your arms swing.',
+      'Walking out and back? Turn around at the halfway time.'
     ],
     defaultPrescription: { durationSec: 1800 },
     swaps: {
@@ -183,10 +196,11 @@ export const EXERCISE_LIBRARY = {
     mode: 'steady',
     defaultKg: 0,
     voiceCue: 'Mobility and yoga flow',
+    setup: 'Find a mat and some floor space. Move slowly. Nothing here should hurt.',
     cues: [
-      'Cycle slowly through hip flexors, thoracic rotations, and hamstring openers.',
-      'Exhale 5–6 seconds into tight end-ranges; never force joint pinch.',
-      'Spend final 3 minutes supine with deep diaphragmatic breaths.'
+      'Move slowly through hip, back-twist and hamstring stretches.',
+      'Breathe out slowly (5–6 seconds) as you ease into each stretch. Never force it.',
+      'Finish with 3 minutes lying on your back, breathing slowly into your belly.'
     ],
     defaultPrescription: { durationSec: 1500 },
     swaps: {
@@ -203,10 +217,11 @@ export const EXERCISE_LIBRARY = {
     mode: 'steady',
     defaultKg: 0,
     voiceCue: 'Decompression mobility',
+    setup: 'Find a mat and a wall. Everything is done lying down or standing.',
     cues: [
-      'Supine 90/90 breathing, figure-4 glute stretch, and wall chest openers.',
-      'Zero weight on wrists, knees, or lumbar spine.',
-      'Move slowly between positions with long exhales.'
+      'Lie on your back with your feet up on a bench or wall and breathe slowly.',
+      'Cross one ankle over the other knee and gently pull to stretch your bum. Then stretch your chest against a wall.',
+      'Move slowly between positions with long breaths out.'
     ],
     defaultPrescription: { durationSec: 1200 }
   },
@@ -214,23 +229,24 @@ export const EXERCISE_LIBRARY = {
   // --- STRUCTURED INTERVALS ---
   treadmill_intervals: {
     id: 'treadmill_intervals',
-    name: 'Treadmill Jog / Walk Intervals',
+    name: 'Treadmill Uphill Walk Intervals',
     category: 'cardio',
     equipment: 'treadmill',
     mode: 'intervals',
     defaultKg: 0,
-    voiceCue: 'Treadmill intervals',
+    voiceCue: 'Treadmill walk intervals',
+    setup: TREADMILL_SETUP,
     cues: [
-      'Work phase: crisp athletic run at RPE 7–8 (controlled breathing).',
-      'Recovery phase: brisk walk to bring heart rate back under control.',
-      'Land softly beneath your center of mass rather than over-striding.'
+      'Work: fast uphill walk, about 6 km/h at 6–8% incline. You can say a few words, not a full sentence.',
+      'Easy: lower the incline to about 1% and slow to about 4.5 km/h until your breathing settles.',
+      'Stand tall and let your arms swing. Don’t hold the handrails.'
     ],
     defaultPrescription: {
       rounds: 4,
       workSec: 120,
       restSec: 60,
-      workLabel: 'Crisp Jog',
-      restLabel: 'Brisk Walk'
+      workLabel: 'Fast uphill walk',
+      restLabel: 'Easy flat walk'
     },
     swaps: {
       knees: ['rowing_intervals', 'bike_intervals'],
@@ -240,23 +256,24 @@ export const EXERCISE_LIBRARY = {
 
   rowing_intervals: {
     id: 'rowing_intervals',
-    name: 'Rowing Erg Power Intervals',
+    name: 'Rowing Intervals',
     category: 'cardio',
     equipment: 'rower',
     mode: 'intervals',
     defaultKg: 0,
     voiceCue: 'Rowing intervals',
+    setup: ROWER_SETUP,
     cues: [
-      'Sprint phase: drive hard with legs at 26–30 SPM, braced core.',
-      'Cruise phase: lengthen recovery slide at 18–20 SPM to flush lactate.',
-      'Keep chain level and wrists flat through every pull.'
+      'Work: strong, steady strokes at 22–24 strokes per minute (shown on the screen). Hard, but you could still say a few words.',
+      'Easy: slow to 18–20 strokes per minute and get your breath back.',
+      'Each stroke: legs push, lean back slightly, then pull the handle to your lower ribs.'
     ],
     defaultPrescription: {
       rounds: 4,
       workSec: 60,
       restSec: 120,
-      workLabel: 'Power Sprint',
-      restLabel: 'Smooth Cruise'
+      workLabel: 'Strong pace',
+      restLabel: 'Easy paddle'
     },
     swaps: {
       lowerBack: ['bike_intervals'],
@@ -272,10 +289,11 @@ export const EXERCISE_LIBRARY = {
     mode: 'intervals',
     defaultKg: 0,
     voiceCue: 'Bike intervals',
+    setup: BIKE_SETUP,
     cues: [
-      'Sprint phase: add 2–3 gears and hold 90+ RPM seated.',
-      'Recovery phase: drop resistance and spin easy at 70 RPM.',
-      'Zero joint impact—drive smoothly through the ball of the foot.'
+      'Work: add 2–3 resistance levels and pedal fast enough that a full sentence is hard.',
+      'Easy: drop the resistance and pedal gently.',
+      'Stay seated and push smoothly through the ball of your foot.'
     ],
     defaultPrescription: {
       rounds: 5,
@@ -293,13 +311,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'legpress',
     mode: 'strength',
-    defaultKg: 105,
+    defaultKg: 65,
     voiceCue: 'Leg Press',
+    setup:
+      'Move the backrest so your knees can bend to 90° without your hips lifting (if you’re tall, usually further back). Feet shoulder-width in the middle of the plate. Push the sled up, then turn the side handles out to release it. Turn them back in before you get off.',
     cues: [
       'Place feet shoulder-width mid-sled; lock hips and lower back firmly into pad.',
       'Lower controlled to ~90° knee bend without tailbone curling off seat.',
       'Drive through whole foot and stop just shy of hard knee lockout.'
     ],
+    stopIf: LEG_PRESS_STOP_IF,
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 75, holdSec: 0 },
     swaps: {
       knees: ['glute_bridge_band', 'db_rdl'],
@@ -313,13 +334,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'legpress',
     mode: 'strength',
-    defaultKg: 95,
+    defaultKg: 65,
     voiceCue: 'High-Foot Leg Press',
+    setup:
+      'Set up as for the leg press, with your feet higher on the plate. Release the side handles after pushing the sled up; lock them again before you get off.',
     cues: [
-      'Set feet higher on the sled platform to shift load onto glutes and hamstrings.',
-      'Keep sacrum glued to the pad; stop descent before any pelvic tuck.',
-      'Push through heels with smooth, unhurried tempo.'
+      'Feet high on the plate to work your bum and the backs of your legs.',
+      'Keep your lower back pressed into the pad. Stop lowering before your hips start to curl up.',
+      'Push through your heels at a smooth, steady speed.'
     ],
+    stopIf: LEG_PRESS_STOP_IF,
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 75, holdSec: 0 },
     swaps: {
       knees: ['glute_bridge_band']
@@ -334,11 +358,14 @@ export const EXERCISE_LIBRARY = {
     mode: 'strength',
     defaultKg: 85,
     voiceCue: 'Sled Calf Raises',
+    setup:
+      'Sit in the leg press with the safety handles LOCKED. Put the balls of your feet on the bottom edge of the plate, heels hanging off.',
     cues: [
-      'Place balls of feet solidly on bottom edge of sled with safety catches engaged.',
-      'Keep knees softly micro-bent; pause 1 full second in deep stretch.',
-      'Press high onto big-toe mound and squeeze at peak contraction.'
+      'Keep your knees almost straight, but not locked.',
+      'Let your heels drop for a 1-second stretch, then push up onto your toes.',
+      'Squeeze at the top, then lower slowly.'
     ],
+    stopIf: 'Your feet start slipping on the plate.',
     defaultPrescription: { sets: 2, reps: '15', restSec: 45, holdSec: 0 }
   },
 
@@ -348,13 +375,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'dumbbell',
     mode: 'strength',
-    defaultKg: 20,
+    defaultKg: 12.5,
     voiceCue: 'Goblet Squats',
+    setup:
+      'Hold one dumbbell upright against your chest, both hands under the top end. Feet a little wider than your hips. Put a bench behind you to squat down to.',
     cues: [
-      'Cup one dumbbell vertically tight against sternum; elbows tucked inward.',
-      'Sit down *between* your hips while knees track over mid-toes.',
-      'Brace ribs down and drive tall through midfoot.'
+      'Sit down between your heels until you lightly touch the bench, then stand up.',
+      'Knees point the same way as your toes.',
+      'Keep your chest up and push the floor away through your whole foot.'
     ],
+    stopIf: 'Knee pain. Burning in your thighs is normal.',
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 60, holdSec: 0 },
     swaps: {
       knees: ['db_rdl', 'glute_bridge_band'],
@@ -369,13 +399,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'dumbbell',
     mode: 'strength',
-    defaultKg: 12.5,
+    defaultKg: 5,
     voiceCue: 'Split Squats',
+    setup:
+      'Take a long step forward and lift your back heel. Keep your feet hip-width apart, like standing on train tracks. Hold a rack with one hand if you wobble.',
     cues: [
-      'Take a hip-width split stance (like standing on train tracks, not a tightrope).',
-      'Lower straight down with slight forward torso lean until back knee hovers.',
-      'Keep 80% of weight rooted through the front heel and midfoot.'
+      'Drop your back knee straight down until it’s just above the floor.',
+      'Keep most of your weight on your front foot.',
+      'Push up through your front heel. Do all reps on one leg, then switch: that’s one set.'
     ],
+    stopIf: 'Knee pain.',
     defaultPrescription: { sets: 3, reps: '10 / leg', restSec: 65, holdSec: 0 },
     swaps: {
       knees: ['glute_bridge_band', 'band_side_steps'],
@@ -390,13 +423,15 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'dumbbell',
     mode: 'strength',
-    defaultKg: 20,
+    defaultKg: 12.5,
     voiceCue: 'Romanian Deadlifts',
+    setup: 'Stand holding a dumbbell in each hand in front of your thighs, feet hip-width apart.',
     cues: [
-      'Unlock knees 15° and push hips straight back toward the wall behind you.',
-      'Shave dumbbells down thighs to mid-shin—stop the instant hips stop moving back.',
-      'Drive hips forward crisply and squeeze glutes without hyperextending spine.'
+      'Soften your knees and push your bum back toward the wall behind you.',
+      'Let the dumbbells slide down your thighs. Stop when you feel a stretch in the backs of your legs (usually around knee height). Keep your back flat.',
+      'Stand back up by pushing your hips forward and squeezing your bum. Don’t lean back at the top.'
     ],
+    stopIf: 'Any pain in your lower back.',
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 65, holdSec: 0 },
     swaps: {
       lowerBack: ['leg_press_high', 'glute_bridge_band'],
@@ -412,10 +447,12 @@ export const EXERCISE_LIBRARY = {
     mode: 'strength',
     defaultKg: 0,
     voiceCue: 'Banded Glute Bridges',
+    setup:
+      'Lie on your back on a mat with a band looped just above your knees. Feet flat, heels about a hand’s length from your bum.',
     cues: [
-      'Loop band just above knees; plant heels a hand-span from glutes.',
-      'Tuck ribs slightly, drive hips up, and press knees outward against band.',
-      'Hold a hard 2-second glute squeeze at the top of every rep.'
+      'Push your knees out against the band.',
+      'Squeeze your bum to lift your hips until you’re in a straight line from knees to shoulders.',
+      'Hold 2 seconds at the top, then lower slowly.'
     ],
     defaultPrescription: { sets: 3, reps: '15', restSec: 50, holdSec: 0 }
   },
@@ -428,14 +465,17 @@ export const EXERCISE_LIBRARY = {
     mode: 'strength',
     defaultKg: 0,
     voiceCue: 'Banded Side Steps',
+    setup:
+      'Loop a band just above your knees (around your ankles is harder). Bend your knees slightly, like a quarter squat.',
     cues: [
-      'Band above knees or ankles; sink into an athletic quarter-squat.',
-      'Take controlled lateral steps without letting trailing foot snap inward.',
-      'Keep toes pointed straight ahead—never rock torso side to side.'
+      'Step sideways with control. Don’t let your feet snap together.',
+      'Toes point forward. Don’t rock side to side.',
+      'Step all the way one direction, then come back: that’s one set.'
     ],
     defaultPrescription: { sets: 3, reps: '15 / side', restSec: 45, holdSec: 0 }
   },
 
+  // Kept for later cycles; not used in the program while the hinge is being learned.
   kb_swing: {
     id: 'kb_swing',
     name: 'Russian Kettlebell Swings',
@@ -457,6 +497,27 @@ export const EXERCISE_LIBRARY = {
     }
   },
 
+  kb_deadlift: {
+    id: 'kb_deadlift',
+    name: 'Kettlebell Deadlift',
+    category: 'strength',
+    equipment: 'kettlebell',
+    mode: 'strength',
+    defaultKg: 16,
+    voiceCue: 'Kettlebell Deadlifts',
+    setup: 'Stand with the kettlebell on the floor between your feet, in line with your ankles. Feet hip-width apart.',
+    cues: [
+      'Push your bum back and bend your knees a little to reach the handle. Keep your back flat.',
+      'Stand up tall by pushing the floor away, and squeeze your bum at the top.',
+      'Lower it the same way and let it touch the floor every rep.'
+    ],
+    stopIf: 'Any pain in your lower back. Burning in your bum and the backs of your legs is normal.',
+    defaultPrescription: { sets: 3, reps: '10', restSec: 60, holdSec: 0 },
+    swaps: {
+      lowerBack: ['glute_bridge_band', 'leg_press_high']
+    }
+  },
+
   // --- UPPER BODY PUSH & PULL ---
   db_bench_press: {
     id: 'db_bench_press',
@@ -464,13 +525,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'dumbbell',
     mode: 'strength',
-    defaultKg: 20,
+    defaultKg: 12.5,
     voiceCue: 'Dumbbell Bench Press',
+    setup:
+      'Sit on the end of a flat bench with the dumbbells standing on your thighs. Lie back and use your knees to help lift them up above your chest. To finish, bring them down to your chest and sit up holding them. Don’t drop them out to the sides.',
     cues: [
-      'Pin shoulder blades down and back into bench; plant feet firmly.',
-      'Lower with elbows angled ~45° from ribs—never flared 90° wide.',
-      'Press smoothly up and slightly inward over mid-chest.'
+      'Squeeze your shoulder blades together and down into the bench. Feet flat on the floor.',
+      'Lower the dumbbells to the sides of your chest, elbows angled slightly in, not straight out.',
+      'Press up until your arms are straight.'
     ],
+    stopIf: FRONT_SHOULDER_STOP_IF,
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 65, holdSec: 0 },
     swaps: {
       shoulder: ['db_neutral_bench', 'chest_supported_row'],
@@ -484,13 +548,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'dumbbell',
     mode: 'strength',
-    defaultKg: 17.5,
+    defaultKg: 10,
     voiceCue: 'Incline Dumbbell Press',
+    setup:
+      'Set the bench 1–2 notches up from flat. Get the dumbbells into position the same way as the flat bench press.',
     cues: [
-      'Set bench to a low 30° incline (1–2 notches up) to spare front delts.',
-      'Lower dumbbells with a 2-second tempo toward upper-outer chest.',
-      'Keep wrists stacked vertically directly over elbows.'
+      'Lower the dumbbells slowly (about 2 seconds) to your upper chest.',
+      'Keep your wrists straight, stacked over your elbows.',
+      'Press up until your arms are straight.'
     ],
+    stopIf: FRONT_SHOULDER_STOP_IF,
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 65, holdSec: 0 },
     swaps: {
       shoulder: ['db_neutral_bench', 'chest_supported_row'],
@@ -504,13 +571,15 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'dumbbell',
     mode: 'strength',
-    defaultKg: 17.5,
+    defaultKg: 12.5,
     voiceCue: 'Neutral-Grip Press',
+    setup: 'Flat bench. Get the dumbbells up the same way as the bench press, with your palms facing each other.',
     cues: [
-      'Palms face each other throughout; tuck elbows comfortably close to torso.',
-      'Pause briefly an inch off chest to eliminate shoulder joint bounce.',
-      'Drive triceps and pecs smoothly to lockout.'
+      'Palms face each other the whole time, elbows close to your sides.',
+      'Pause just above your chest. Don’t bounce.',
+      'Press up until your arms are straight.'
     ],
+    stopIf: FRONT_SHOULDER_STOP_IF,
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 60, holdSec: 0 },
     swaps: {
       wrists: ['lat_pulldown_wide', 'chest_supported_row']
@@ -523,13 +592,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'dumbbell',
     mode: 'strength',
-    defaultKg: 15,
+    defaultKg: 7.5,
     voiceCue: 'Seated Shoulder Press',
+    setup:
+      'Set the backrest one notch below fully upright. Sit with the dumbbells on your thighs, then lift them to shoulder height one at a time.',
     cues: [
-      'Set bench one notch shy of vertical (~75–80°) and brace back flat.',
-      'Press slightly in the scapular plane (elbows 30° forward of torso).',
-      'Lower under control to chin/ear height without overarching ribs.'
+      'Press the dumbbells up and slightly in until your arms are straight.',
+      'Keep your elbows slightly in front of your body, not straight out to the sides.',
+      'Lower to about ear height. Keep your lower back against the pad; don’t arch.'
     ],
+    stopIf: 'A pinch or pain in your shoulder.',
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 65, holdSec: 0 },
     swaps: {
       shoulder: ['db_neutral_bench', 'chest_supported_row'],
@@ -544,13 +616,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'dumbbell',
     mode: 'strength',
-    defaultKg: 20,
+    defaultKg: 15,
     voiceCue: 'Dumbbell Rows',
+    setup:
+      'Put one knee and the same-side hand on a flat bench, back flat like a table. Dumbbell in your other hand, arm hanging straight.',
     cues: [
-      'Post free hand firmly on flat/incline bench; spine flat and hips square.',
-      'Sweep elbow back toward your hip pocket rather than shrugging toward ear.',
-      'Let shoulder blade protract slightly at the bottom for full lat stretch.'
+      'Pull the dumbbell up toward your hip pocket.',
+      'Don’t shrug toward your ear.',
+      'Lower it all the way to feel a stretch. Do all reps on one side, then switch: that’s one set.'
     ],
+    stopIf: 'Lower-back pain.',
     defaultPrescription: { sets: 3, reps: '10-12 / side', restSec: 60, holdSec: 0 },
     swaps: {
       lowerBack: ['chest_supported_row', 'lat_pulldown_wide'],
@@ -564,12 +639,14 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'dumbbell',
     mode: 'strength',
-    defaultKg: 15,
+    defaultKg: 10,
     voiceCue: 'Chest-Supported Rows',
+    setup:
+      'Set a bench to a 30–45° incline and lie chest-down on it, a dumbbell in each hand hanging straight down.',
     cues: [
-      'Lie chest-down on a 30–45° incline bench—zero lower-back strain.',
-      'Drive elbows back and squeeze mid-back for 1 full second at the top.',
-      'Keep chin tucked in neutral alignment with upper spine.'
+      'Pull your elbows back and squeeze your shoulder blades together for 1 second.',
+      'Lower slowly until your arms are straight.',
+      'Keep your chin tucked and look at the floor.'
     ],
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 60, holdSec: 0 },
     swaps: {
@@ -583,13 +660,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'cable',
     mode: 'strength',
-    defaultKg: 45,
+    defaultKg: 35,
     voiceCue: 'Wide Lat Pull-Down',
+    setup:
+      'Set the thigh pad so your legs are locked in snugly (tall people: usually the highest setting). Stand to grab the bar just wider than your shoulders, then sit down with it.',
     cues: [
-      'Grip just outside shoulder width; lock thighs snugly under pad.',
-      'Depress shoulder blades first, then drive elbows straight down toward hips.',
-      'Pull bar cleanly to upper collarbone with minimal backward swing.'
+      'Pull your shoulders down first, then pull your elbows down toward your hips.',
+      'Bring the bar to your upper chest. Never behind your head.',
+      'Let it rise slowly until your arms are straight.'
     ],
+    stopIf: 'A pinch in your shoulder.',
     defaultPrescription: { sets: 3, reps: '10-12', restSec: 60, holdSec: 0 },
     swaps: {
       shoulder: ['chest_supported_row', 'cable_face_pull'],
@@ -603,13 +683,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'cable',
     mode: 'strength',
-    defaultKg: 50,
+    defaultKg: 35,
     voiceCue: 'Underhand Pull-Down',
+    setup:
+      'Same seat and thigh pad as the wide pull-down. Grab the bar with your palms facing you, hands shoulder-width apart.',
     cues: [
-      'Supinated palms-toward-you grip shoulder-width apart (replaces chin-ups).',
-      'Keep chest proud and drive elbows tight past ribs to lower sternum.',
-      'Control the 2-second eccentric all the way up for deep lower-lat stretch.'
+      'Chest up. Pull your elbows down past your ribs to bring the bar to your lower chest.',
+      'Let it rise slowly (about 2 seconds) until your arms are straight.',
+      'Don’t swing your body to move the weight.'
     ],
+    stopIf: 'A pinch in your shoulder or elbow.',
     defaultPrescription: { sets: 3, reps: '8-10', restSec: 65, holdSec: 0 },
     swaps: {
       shoulder: ['chest_supported_row', 'cable_face_pull'],
@@ -623,13 +706,16 @@ export const EXERCISE_LIBRARY = {
     category: 'strength',
     equipment: 'cable',
     mode: 'strength',
-    defaultKg: 20,
+    defaultKg: 10,
     voiceCue: 'Cable Face Pulls',
+    setup:
+      'Attach the rope. Move the pulley to eye height: pull the pin out, slide it, push the pin back in. Hold the rope ends with your thumbs pointing back toward you.',
     cues: [
-      'Set pulley at eye height; grip rope with thumbs pointing backward.',
-      'Pull rope apart toward forehead while externally rotating knuckles back.',
-      'Pause 1 second squeezing rear delts and upper back.'
+      'Pull the rope toward your forehead, pulling the ends apart.',
+      'Finish with your hands beside your ears.',
+      'Pause 1 second, then let it back slowly.'
     ],
+    stopIf: 'Shoulder pain.',
     defaultPrescription: { sets: 2, reps: '15', restSec: 45, holdSec: 0 }
   },
 
@@ -640,13 +726,16 @@ export const EXERCISE_LIBRARY = {
     category: 'core',
     equipment: 'cable',
     mode: 'strength',
-    defaultKg: 15,
+    defaultKg: 10,
     voiceCue: 'Cable Wood Chops',
+    setup:
+      'Move the pulley to chest height (pull the pin, slide it, push it back in) and attach a single handle. Stand side-on to the machine, feet wide.',
     cues: [
-      'Set pulley to sternum height; stand perpendicular with wide athletic base.',
-      'Rotate ribs and shoulders smoothly as one unit—pivot trailing foot slightly.',
-      'Resist the weight slowly on the return—that eccentric phase builds obliques.'
+      'Hold the handle with both hands, arms almost straight.',
+      'Turn your chest and shoulders together away from the machine, letting your back foot pivot.',
+      'Return slowly. Do all reps on one side, then switch: that’s one set.'
     ],
+    stopIf: 'Lower-back pain.',
     defaultPrescription: { sets: 2, reps: '15 / side', restSec: 50, holdSec: 0 },
     swaps: {
       lowerBack: ['forearm_plank', 'dead_bug'],
@@ -657,18 +746,21 @@ export const EXERCISE_LIBRARY = {
 
   plank_pushup: {
     id: 'plank_pushup',
-    name: 'Commando Plank Hold & Press',
+    name: 'High Plank Hold',
     category: 'core',
     equipment: 'bodyweight',
     mode: 'strength',
     defaultKg: 0,
     holdSec: 30,
-    voiceCue: 'Plank Hold and Press',
+    voiceCue: 'High plank hold',
+    setup:
+      'Hands under your shoulders on a mat, legs straight behind you, feet a little wider than your hips. Knees down is fine.',
     cues: [
-      'Set feet wide for anti-rotation stability; squeeze glutes hard.',
-      'Alternate smooth forearm-to-hand transitions or hold rigid high plank.',
-      'Pretend a glass of water is balanced cleanly on your lower back.'
+      'Squeeze your bum and keep your body in a straight line.',
+      'Push the floor away so your upper back doesn’t sag.',
+      'Breathe steadily. Don’t hold your breath.'
     ],
+    stopIf: 'Your lower back sags or aches, or your wrists hurt.',
     defaultPrescription: { sets: 3, reps: '30s work', restSec: 45, holdSec: 30 },
     swaps: {
       wrists: ['forearm_plank', 'dip_leg_raise'],
@@ -679,18 +771,20 @@ export const EXERCISE_LIBRARY = {
 
   plank_shoulder_tap: {
     id: 'plank_shoulder_tap',
-    name: 'Anti-Rotation Plank Shoulder Taps',
+    name: 'Plank Shoulder Taps',
     category: 'core',
     equipment: 'bodyweight',
     mode: 'strength',
     defaultKg: 0,
     holdSec: 30,
     voiceCue: 'Plank Shoulder Taps',
+    setup: 'High plank: hands under your shoulders, feet wider than your hips. Knees down is fine.',
     cues: [
-      'Hands directly under shoulders, feet wider than hips.',
-      'Tap opposite shoulder slowly—zero hip sway side to side.',
-      'Exhale sharply through pursed lips on each hand lift.'
+      'Lift one hand and slowly tap the opposite shoulder.',
+      'Keep your hips still. Don’t rock side to side.',
+      'Alternate sides until the timer ends.'
     ],
+    stopIf: 'Your lower back sags or aches, or your wrists hurt.',
     defaultPrescription: { sets: 3, reps: '30s hold', restSec: 45, holdSec: 30 },
     swaps: {
       wrists: ['forearm_plank', 'dead_bug'],
@@ -701,18 +795,20 @@ export const EXERCISE_LIBRARY = {
 
   forearm_plank: {
     id: 'forearm_plank',
-    name: 'Hard-Style Forearm Plank',
+    name: 'Forearm Plank',
     category: 'core',
     equipment: 'bodyweight',
     mode: 'strength',
     defaultKg: 0,
     holdSec: 35,
     voiceCue: 'Forearm Plank',
+    setup: 'Forearms on a mat, elbows under your shoulders, legs straight behind you. Knees down is fine.',
     cues: [
-      'Elbows stacked under shoulders—zero wrist extension.',
-      'Pull elbows isometrically toward toes while squeezing quads and glutes.',
-      'Keep neck neutral looking straight at your thumbs.'
+      'Squeeze your thighs and bum; keep your body in a straight line.',
+      'Gently pull your elbows toward your toes without moving them.',
+      'Look at the floor just ahead of your hands.'
     ],
+    stopIf: 'Your lower back sags or aches.',
     defaultPrescription: { sets: 3, reps: '35s hold', restSec: 45, holdSec: 35 },
     swaps: {
       shoulder: ['dead_bug'],
@@ -722,17 +818,20 @@ export const EXERCISE_LIBRARY = {
 
   dip_leg_raise: {
     id: 'dip_leg_raise',
-    name: 'Dip-Station Forearm Leg Raises',
+    name: 'Dip-Station Leg Raises',
     category: 'core',
     equipment: 'dipstation',
     mode: 'strength',
     defaultKg: 0,
     voiceCue: 'Dip Station Leg Raises',
+    setup:
+      'Step up into the dip station (the tall frame with two padded arm rests). Forearms on the pads, hands on the grips, legs hanging.',
     cues: [
-      'Press forearms down into pads so shoulders stay packed away from ears.',
-      'Curl pelvis upward at the top rather than just swinging hip flexors.',
-      'Lower legs with a 2-second negative—bend knees slightly if form fatigues.'
+      'Press down through your forearms so your shoulders stay away from your ears.',
+      'Lift your knees toward your chest, then curl your hips up slightly.',
+      'Lower slowly (about 2 seconds). Bent knees are fine.'
     ],
+    stopIf: 'Lower-back or shoulder pain.',
     defaultPrescription: { sets: 2, reps: '15', restSec: 50, holdSec: 0 },
     swaps: {
       shoulder: ['dead_bug'],
@@ -742,16 +841,17 @@ export const EXERCISE_LIBRARY = {
 
   dead_bug: {
     id: 'dead_bug',
-    name: 'Controlled Supine Dead Bugs',
+    name: 'Dead Bugs',
     category: 'core',
     equipment: 'bodyweight',
     mode: 'strength',
     defaultKg: 0,
     voiceCue: 'Controlled Dead Bugs',
+    setup: 'Lie on your back on a mat. Arms pointing at the ceiling, knees bent at 90° above your hips.',
     cues: [
-      'Flatten lower back firmly into mat—crush any air gap under lumbar spine.',
-      'Extend opposite arm and heel 2 inches off floor while exhaling fully.',
-      'Zero wrist, shoulder, knee, or spinal load—pure deep anterior core.'
+      'Press your lower back flat into the mat.',
+      'Slowly straighten one leg and lower the opposite arm toward the floor while breathing out.',
+      'Come back and switch sides. Keep your lower back flat the whole time.'
     ],
     defaultPrescription: { sets: 3, reps: '10 / side', restSec: 45, holdSec: 0 }
   }
@@ -781,7 +881,7 @@ export const PROGRAM_SESSIONS = [
     number: 2,
     week: 1,
     title: 'Conditioning & Power',
-    subtitle: 'Treadmill + Rower Intervals & Hinges',
+    subtitle: 'Uphill Walk + Rower Intervals & Kettlebell',
     focus: 'cardio',
     closerVoice: 'Session 2 done. Engine upgraded.',
     items: [
@@ -792,8 +892,8 @@ export const PROGRAM_SESSIONS = [
         rounds: 4,
         workSec: 120,
         restSec: 60,
-        workLabel: 'Crisp Jog',
-        restLabel: 'Brisk Walk'
+        workLabel: 'Fast uphill walk',
+        restLabel: 'Easy flat walk'
       },
       {
         exerciseId: 'rowing_intervals',
@@ -801,10 +901,10 @@ export const PROGRAM_SESSIONS = [
         rounds: 3,
         workSec: 60,
         restSec: 120,
-        workLabel: 'Power Sprint',
-        restLabel: 'Smooth Cruise'
+        workLabel: 'Strong pace',
+        restLabel: 'Easy paddle'
       },
-      { exerciseId: 'kb_swing', priority: 'secondary', sets: 3, reps: '15', restSec: 60, canAddChargedSet: true },
+      { exerciseId: 'kb_deadlift', priority: 'secondary', sets: 3, reps: '10', restSec: 60, canAddChargedSet: true },
       { exerciseId: 'plank_pushup', priority: 'accessory', sets: 3, reps: '30s work', holdSec: 30, restSec: 45 }
     ]
   },
@@ -862,21 +962,22 @@ export const PROGRAM_SESSIONS = [
     id: 's6',
     number: 6,
     week: 1,
-    title: 'Rowing Erg & Core Power',
-    subtitle: '5-Round Erg Sprints & Rotational Core',
+    title: 'Rowing & Core',
+    subtitle: 'Rowing Intervals & Core',
     focus: 'cardio',
     closerVoice: 'Week 1 training complete. Awesome consistency.',
     items: [
+      { exerciseId: 'warmup_row', priority: 'warmup', durationSec: 300 },
       {
         exerciseId: 'rowing_intervals',
         priority: 'primary',
         rounds: 5,
         workSec: 60,
         restSec: 120,
-        workLabel: 'Power Sprint',
-        restLabel: 'Smooth Cruise'
+        workLabel: 'Strong pace',
+        restLabel: 'Easy paddle'
       },
-      { exerciseId: 'kb_swing', priority: 'primary', sets: 3, reps: '15', restSec: 60, canAddChargedSet: true },
+      { exerciseId: 'kb_deadlift', priority: 'primary', sets: 3, reps: '10', restSec: 60, canAddChargedSet: true },
       { exerciseId: 'cable_wood_chop', priority: 'secondary', sets: 3, reps: '15 / side', restSec: 50 },
       { exerciseId: 'forearm_plank', priority: 'accessory', sets: 2, reps: '35s hold', holdSec: 35, restSec: 45 }
     ]
@@ -887,7 +988,7 @@ export const PROGRAM_SESSIONS = [
     number: 7,
     week: 1,
     title: 'Weekend River Walk',
-    subtitle: 'Zone 2 Circulation & Recovery',
+    subtitle: 'Easy-Pace Walk & Recovery',
     focus: 'recovery',
     closerVoice: 'Week 1 wrapped. On to Week 2.',
     items: [
@@ -918,7 +1019,7 @@ export const PROGRAM_SESSIONS = [
     number: 9,
     week: 2,
     title: 'Mixed-Modal Conditioning',
-    subtitle: 'Extended Treadmill + Rower Intervals',
+    subtitle: 'Uphill Walk + Rower Intervals',
     focus: 'cardio',
     closerVoice: 'Conditioning complete. Serious stamina.',
     items: [
@@ -929,8 +1030,8 @@ export const PROGRAM_SESSIONS = [
         rounds: 5,
         workSec: 120,
         restSec: 60,
-        workLabel: 'Crisp Jog',
-        restLabel: 'Brisk Walk'
+        workLabel: 'Fast uphill walk',
+        restLabel: 'Easy flat walk'
       },
       {
         exerciseId: 'rowing_intervals',
@@ -938,8 +1039,8 @@ export const PROGRAM_SESSIONS = [
         rounds: 3,
         workSec: 60,
         restSec: 120,
-        workLabel: 'Power Sprint',
-        restLabel: 'Smooth Cruise'
+        workLabel: 'Strong pace',
+        restLabel: 'Easy paddle'
       },
       { exerciseId: 'plank_shoulder_tap', priority: 'secondary', sets: 3, reps: '30s hold', holdSec: 30, restSec: 45 }
     ]
@@ -967,7 +1068,7 @@ export const PROGRAM_SESSIONS = [
     id: 's11',
     number: 11,
     week: 2,
-    title: 'Lower Body Overload',
+    title: 'Lower Body Strength',
     subtitle: 'Heavy Sled Sets & Hip Stability',
     focus: 'strength',
     closerVoice: 'Heavy lower body session banked.',
@@ -985,21 +1086,22 @@ export const PROGRAM_SESSIONS = [
     id: 's12',
     number: 12,
     week: 2,
-    title: 'Peak Erg & Kettlebell',
-    subtitle: 'High-Output Rower Sprints & Ballistics',
+    title: 'Rowing & Kettlebell',
+    subtitle: 'Rower Intervals & Kettlebell Deadlifts',
     focus: 'cardio',
     closerVoice: 'Peak conditioning finished.',
     items: [
+      { exerciseId: 'warmup_row', priority: 'warmup', durationSec: 300 },
       {
         exerciseId: 'rowing_intervals',
         priority: 'primary',
         rounds: 5,
         workSec: 60,
         restSec: 120,
-        workLabel: 'Power Sprint',
-        restLabel: 'Smooth Cruise'
+        workLabel: 'Strong pace',
+        restLabel: 'Easy paddle'
       },
-      { exerciseId: 'kb_swing', priority: 'primary', sets: 4, reps: '15', restSec: 60, canAddChargedSet: true },
+      { exerciseId: 'kb_deadlift', priority: 'primary', sets: 3, reps: '10', restSec: 60, canAddChargedSet: true },
       { exerciseId: 'plank_shoulder_tap', priority: 'secondary', sets: 3, reps: '30s hold', holdSec: 30, restSec: 45 }
     ]
   },

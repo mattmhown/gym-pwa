@@ -11,7 +11,7 @@
 
   --text-primary: #f4f4f6;
   --text-secondary: #a1a1aa;
-  --text-muted: #6e6e77;
+  --text-muted: #8b8b95;
 
   --accent: #34d399;
   --accent-ink: #04281b;
@@ -496,6 +496,11 @@ button:disabled {
   flex-shrink: 0;
 }
 
+/* Briefly ignore taps while the dock's buttons change meaning (double-tap guard). */
+.thumb-dock.locked {
+  pointer-events: none;
+}
+
 .utility-row {
   display: flex;
   align-items: center;
@@ -787,7 +792,7 @@ button:disabled {
 }
 
 .giant-clock {
-  font-size: clamp(4.4rem, 20vw, 6.1rem);
+  font-size: clamp(5rem, 28vw, 8rem);
   font-weight: 780;
   letter-spacing: -0.045em;
   line-height: 0.95;
@@ -800,6 +805,14 @@ button:disabled {
   font-weight: 760;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+  color: var(--accent);
+}
+
+.phase-word {
+  font-size: 2.4rem;
+  font-weight: 780;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
   color: var(--accent);
 }
 
@@ -921,7 +934,7 @@ button:disabled {
   border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid rgba(255, 255, 255, 0.05);
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   line-height: 1.38;
   color: var(--text-secondary);
   text-align: left;
@@ -952,8 +965,16 @@ button:disabled {
 .feel-grid {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
+}
+
+.feel-question {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  max-width: 320px;
+  line-height: 1.35;
 }
 
 .feel-btn {
@@ -980,17 +1001,10 @@ button:disabled {
   color: var(--text-muted);
 }
 
-.feel-btn.easy {
-  border-color: rgba(52, 211, 153, 0.4);
-}
-.feel-btn.easy .f-hint {
-  color: #34d399;
-}
-
 /* Timer Adjustment Strip */
 .timer-adjust-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.2fr 1.5fr;
+  grid-template-columns: 1fr 1fr 1.6fr;
   gap: 7px;
 }
 
@@ -1216,6 +1230,21 @@ button:disabled {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.stop-row {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.stop-row .cue-num {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.first-time-hint {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  text-align: center;
 }
 
 /* Settings Controls */
