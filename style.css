@@ -167,7 +167,7 @@ button:disabled {
   /* Add + 12px here to shift the top bar & card down too; remove + 12px if you only want the card to stretch downward */
   padding-top: calc(max(14px, env(safe-area-inset-top)) + 12px);
   /* Reduces iPhone Pro Max bottom inset from 34px to 14px while keeping 12px in browser */
-  padding-bottom: max(12px, calc(env(safe-area-inset-bottom) - 20px));
+  padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 20px));
   padding-left: 16px;
   padding-right: 16px;
   overflow: hidden;
