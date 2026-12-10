@@ -155,17 +155,19 @@ button:disabled {
 
 /* --- IPHONE 17 PRO MAX SHELL (440 x 956 LOGICAL VIEWPORT) --- */
 .app-shell {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100%;
   max-width: 440px;
-  height: 100dvh;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   background-color: var(--bg-canvas);
-  padding-top: max(14px, env(safe-area-inset-top));
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  /* Add + 12px here to shift the top bar & card down too; remove + 12px if you only want the card to stretch downward */
+  padding-top: calc(max(14px, env(safe-area-inset-top)) + 12px);
+  /* Reduces iPhone Pro Max bottom inset from 34px to 14px while keeping 12px in browser */
+  padding-bottom: max(12px, calc(env(safe-area-inset-bottom) - 20px));
   padding-left: 16px;
   padding-right: 16px;
   overflow: hidden;
@@ -620,10 +622,10 @@ button:disabled {
   color: var(--accent);
 }
 
-/* Primary Hardware CTA Buttons */
+/* +20% height: 60px -> 72px */
 .cta-primary {
   width: 100%;
-  min-height: 60px;
+  min-height: 72px;
   padding: 0 20px;
   border-radius: var(--radius-lg);
   background: var(--accent);
